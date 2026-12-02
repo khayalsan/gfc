@@ -1,0 +1,109 @@
+export type Field = {
+  key: string;
+  name: string;
+  description: string;
+  kind: "flag" | "value" | "position";
+  hint: string;
+  choices: string[];
+  attached: boolean;
+};
+
+export type Schema = { fields: Field[]; commands: string[] };
+export type Values = Record<string, string>;
+
+function choices(text: string): string[] {
+  const match = text.match(/\{([^{}\s]+,[^{}]+)\}/) ?? text.match(/\[possible values?:\s*([^\]]+)\]/i);
+  return match ? match[1].split(",").map(s => s.trim()).filter(Boolean) : [];
+}
+
+function option(signature: string, description: string): Field | undefined {
+  // Prefer the long spelling when a help row advertises aliases.
+  const aliases = [...signature.matchAll(/(?:^|,\s*|\s+)(--?[\w?][\w.-]*)/g)];
+  const primary = aliases.find(match => match[1].startsWith("--")) ?? aliases[0];
+  if (!primary) return;
+  const key = primary[1];
+  const tail = signature.slice(primary.index! + primary[0].length);
+  const argument = tail.match(/^(\[?=|\s+)(<[^>]+>|\{[^}]+\}|\[[^\]]+\]|[^,\s\]]+)/);
+  const hint = argument?.[2].replace(/^[<[]|[>\]]$/g, "") ?? "";
+  return { key, name: key, kind: argument ? "value" : "flag", hint, description,
+    choices: choices(signature + " " + description), attached: Boolean(argument?.[1].includes("=")) };
+}
+
+function position(name: string, description: string): Field {
+  return { key: "pos:" + name, name, description, kind: "position", hint: name, choices: choices(name + " " + description), attached: false };
+}
+
+export function parseHelp(raw: string): Schema {
+  const lines = raw.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").split(/\r?\n/);
+  const fields = new Map<string, Field>();
+  const commands = new Set<string>();
+  let section = "", usage = "", previous: Field | undefined;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!usage && /^usage:\s*\S/i.test(trimmed)) usage = trimmed.replace(/^usage:\s*/i, "");
+    if (/^[\w -]+:\s*$/.test(trimmed) || /^these are common git commands/i.test(trimmed)) {
+      section = trimmed.toLowerCase();
+      previous = undefined;
+      continue;
+    }
+    if (!trimmed) { previous = undefined; continue; }
+    const [signature, ...rest] = trimmed.split(/\s{2,}|\t+/);
+    const description = rest.join(" ");
+    if (signature.startsWith("-") && fields.size < 512) {
+      const parsed = option(signature, description);
+      if (parsed && !fields.has(parsed.key)) { fields.set(parsed.key, parsed); previous = parsed; }
+      continue;
+    }
+    if (/commands|subcommands/.test(section) && /^\s+[a-z][\w:.-]*\s{2,}\S/.test(line) && commands.size < 256) {
+      commands.add(signature);
+      continue;
+    }
+    if (/^(positional arguments|arguments):/.test(section) && /^\s{1,4}\S/.test(line) && fields.size < 512) {
+      if (/^\{[\w,.-]+\}$/.test(signature)) {
+        // argparse lists each subparser immediately below its choice group.
+        const names = choices(signature);
+        const subparsers = names.some(name => lines.some(row => row.trimStart().startsWith(name + "  ")));
+        if (subparsers) { names.forEach(name => commands.add(name)); section = "commands"; continue; }
+      }
+      const name = signature.replace(/^[<[\s]+|[>\]\s.]+$/g, "");
+      if (/^[\w{][\w{},.-]*$/.test(name)) {
+        const field = position(name, description);
+        fields.set(field.key, field); previous = field;
+        continue;
+      }
+    }
+    if (previous && /^\s{5,}\S/.test(line) && previous.description.length < 1200) {
+      previous.description = (previous.description + " " + trimmed).trim();
+      if (!previous.choices.length) previous.choices = choices(trimmed);
+    } else { previous = undefined; }
+  }
+  if (!commands.size && ![...fields.values()].some(f => f.kind === "position")) {
+    // The synopsis can identify operands on tools without an Arguments section.
+    for (const token of usage.split(/\s+/).slice(1)) {
+      const part = token.match(/^(?:<([\w-]+)>|\[([\w-]+)\]|([A-Z][A-Z0-9_-]*))(?:\.{3})?$/);
+      const name = part && (part[1] || part[2] || part[3]);
+      if (name && !/^(options?|flags?|commands?|subcommands?)$/i.test(name)) {
+        const field = position(name, "");
+        fields.set(field.key, field);
+      }
+    }
+  }
+  return { fields: [...fields.values()], commands: [...commands] };
+}
+
+export function buildArgs(fields: Field[], values: Values): string[] {
+  const options: string[] = [], operands: string[] = [];
+  for (const field of fields) {
+    const value = values[field.key];
+    if (!value) continue;
+    if (field.kind === "position") operands.push(value);
+    else if (field.kind === "flag") options.push(field.name);
+    else if (field.attached) options.push(field.name + "=" + value);
+    else options.push(field.name, value);
+  }
+  return [...options, ...operands];
+}
+
+export function displayArg(word: string): string {
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : JSON.stringify(word);
+}
