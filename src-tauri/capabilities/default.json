@@ -2,9 +2,14 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for the main window",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
-    "core:default",
-    "opener:default"
+    "allow-inspect-help",
+    "allow-run-command",
+    "allow-choose-file",
+    "allow-import-profile",
+    "allow-export-profile"
   ]
 }
