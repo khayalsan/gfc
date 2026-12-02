@@ -106,7 +106,7 @@ export function parseHelp(raw: string): Schema {
     ) {
       if (/^\{[\w,.-]+\}$/.test(signature)) {
         // argparse lists each subparser immediately below its choice group.
-        const names = choices(signature);
+        const names = signature.slice(1, -1).split(",");
         const subparsers = names.some((name) =>
           lines.some((row) => row.trimStart().startsWith(name + "  ")),
         );

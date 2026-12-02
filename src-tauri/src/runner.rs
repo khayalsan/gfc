@@ -1,3 +1,4 @@
+use process_wrap::tokio::{CommandWrap, KillOnDrop};
 use serde::Serialize;
 use std::{
     env, io,
@@ -7,7 +8,6 @@ use std::{
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
-    process::Command,
     time::timeout,
 };
 
@@ -92,24 +92,24 @@ pub async fn execute(path: &Path, argv: &[String], limit: Duration) -> Result<Ou
         return Err("Arguments exceed the limit or contain a null character.".into());
     }
     let start = Instant::now();
-    let mut command = Command::new(path);
-    command
-        .args(argv)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+    let mut command = CommandWrap::with_new(path, |cmd| {
+        cmd.args(argv)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+    });
     #[cfg(unix)]
-    command.process_group(0);
+    command.wrap(process_wrap::tokio::ProcessGroup::leader());
     #[cfg(windows)]
-    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    command
+        .wrap(process_wrap::tokio::CreationFlags(0x08000000)) // CREATE_NO_WINDOW
+        .wrap(process_wrap::tokio::JobObject);
     let mut child = command
+        .wrap(KillOnDrop)
         .spawn()
         .map_err(|e| format!("Could not start the executable: {e}"))?;
-    #[cfg(unix)]
-    let group = child.id();
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
+    let stdout = child.stdout().take().unwrap();
+    let stderr = child.stderr().take().unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());
     // A deadline covers both the child and inherited pipe handles held by descendants.
     let result = timeout(limit, async {
@@ -123,13 +123,6 @@ pub async fn execute(path: &Path, argv: &[String], limit: Duration) -> Result<Ou
     let (status, timed_out, truncated) = match result {
         Ok(Ok((status, a, b))) => (status.code(), false, a || b),
         other => {
-            #[cfg(unix)]
-            if let Some(pid) = group {
-                // The child starts in its own process group, scoped to this invocation.
-                unsafe {
-                    libc::kill(-(pid as i32), libc::SIGKILL);
-                }
-            }
             let _ = child.start_kill();
             let _ = timeout(Duration::from_secs(1), child.wait()).await;
             if let Ok(Err(error)) = other {

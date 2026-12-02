@@ -77,3 +77,8 @@ test("GNU option descriptions do not turn punctuation into arguments", () => {
     ["--reverse", "--width=80", "two words"],
   );
 });
+
+test("argparse can expose a single subparser", () => {
+  const schema = parseHelp("positional arguments:\n  {show}\n    show  Show a file\noptions:\n  -h, --help  Show help");
+  assert.deepEqual(schema.commands, ["show"]);
+});

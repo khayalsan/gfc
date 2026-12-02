@@ -5,5 +5,11 @@
   "windows": [
     "main"
   ],
-  "permissions": []
+  "permissions": [
+    "allow-inspect-help",
+    "allow-run-command",
+    "allow-choose-file",
+    "allow-import-profile",
+    "allow-export-profile"
+  ]
 }

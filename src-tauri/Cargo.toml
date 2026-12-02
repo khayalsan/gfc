@@ -23,10 +23,7 @@ tauri-plugin-dialog = "2"
 tokio = { version = "1", features = ["process", "io-util", "time", "macros", "sync"] }
 serde = { version = "1", features = ["derive"] }
 tempfile = "3"
-
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
+process-wrap = { version = "11", default-features = false, features = ["tokio1", "process-group", "job-object", "creation-flags", "kill-on-drop"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

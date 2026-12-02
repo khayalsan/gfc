@@ -205,7 +205,7 @@ export default function App() {
   function persist(next: Profile[]) {
     if (library.error)
       throw Error(
-        "The existing profile library could not be read. Export your profile before replacing local data.",
+        "Saving is unavailable because the local profile library could not be read.",
       );
     localStorage.setItem(storageKey, JSON.stringify(next));
     setProfiles(next);
@@ -282,6 +282,7 @@ export default function App() {
         <section>
           <h2>Workspace</h2>
           <button
+            title="Command studio"
             className={"nav " + (view === "studio" ? "active" : "")}
             disabled={!!busy}
             onClick={() => {
@@ -293,6 +294,7 @@ export default function App() {
             Command studio
           </button>
           <button
+            title="Saved profiles"
             className={"nav " + (view === "profiles" ? "active" : "")}
             disabled={!!busy}
             onClick={() => {
@@ -311,6 +313,7 @@ export default function App() {
           {starters.map(({ name, title, icon: Icon }) => (
             <button
               disabled={!!busy}
+              title={title + " (" + name + ")"}
               className="nav shortcut"
               key={name}
               onClick={() => choose(name)}
