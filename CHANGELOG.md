@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Generate editable Settings forms from local JSON and TOML configs, with nested sections, search and deliberately added JSON fields.
+- Use a selected local JSON Schema or a sibling schema association for descriptions, choices, scalar validation and suggested defaults.
+- Preview exact edits before applying them. GFC preserves unrelated text and TOML comments, checks for external changes and verifies the written file.
+
 ## 0.4.0
 
 - Store each saved profile as a versioned `.gfc` file and open the Profiles folder from the library.
