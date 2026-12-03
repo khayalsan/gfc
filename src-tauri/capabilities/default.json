@@ -18,6 +18,10 @@
     "allow-open-profiles-folder",
     "allow-next-document",
     "core:event:allow-listen",
-    "core:event:allow-unlisten"
+    "core:event:allow-unlisten",
+    "allow-open-settings",
+    "allow-choose-settings-schema",
+    "allow-preview-settings",
+    "allow-apply-settings"
   ]
 }

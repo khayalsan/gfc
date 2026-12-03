@@ -1,4 +1,5 @@
 // Drives the built Tauri window through WebKitGTK's W3C WebDriver endpoint.
+import { checkSettings } from "./settings-desktop.mjs";
 import assert from "node:assert/strict";
 import {
   mkdtemp,
@@ -389,7 +390,7 @@ try {
   await assert.rejects(readFile(canary), { code: "ENOENT" });
   await cssClick(".nav:nth-of-type(2)");
   await waitFor("External edit");
-  await cssClick("summary");
+  await cssClick(".message details summary");
   await waitFor("Previous profile 2");
   if (process.env.GFC_X11_DIALOG_TEST) {
     const xdo = (...args) =>
@@ -420,6 +421,17 @@ try {
       if (windowId(pattern) === id) xdo("key", "Return");
       await until(() => windowId(pattern) !== id, "completed native dialog");
     }
+    await checkSettings({
+      scratch,
+      button,
+      cssClick,
+      type,
+      waitFor,
+      chooseNative,
+      script,
+    });
+    await cssClick("[title='Saved profiles']");
+    await waitFor("External edit");
     await button("Open Profiles Folder");
     await until(
       () => windowId("Profiles.*Thunar"),
@@ -483,7 +495,7 @@ try {
   await startApp();
   await cssClick(".nav:nth-of-type(2)");
   await waitFor("External edit");
-  await cssClick("summary");
+  await cssClick(".message details summary");
   await waitFor("Unsupported GFC document version");
   assert.equal((await readdir(library)).length, 5);
   assert.equal(
@@ -503,7 +515,12 @@ try {
       ", offline form, explicit private save, stale-write detection, migration and restart",
   );
 } catch (error) {
-  if (session) console.error(await visibleText().catch(() => ""));
+  if (session) {
+    const settingsOpen = await script(
+      "return !!document.querySelector('.settings-workspace')?.offsetParent",
+    ).catch(() => true);
+    if (!settingsOpen) console.error(await visibleText().catch(() => ""));
+  }
   throw error;
 } finally {
   if (session) await request("DELETE", session).catch(() => {});

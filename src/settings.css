@@ -1,0 +1,175 @@
+.settings-body {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 16px;
+}
+.settings-source,
+.settings-actions,
+.settings-tools,
+.settings-add,
+.setting-input,
+.setting-boolean {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.settings-source,
+.settings-review,
+.settings-tools {
+  padding: 16px 18px;
+}
+.settings-source > div,
+.settings-actions > div {
+  flex: 1;
+  min-width: 0;
+}
+.settings-source h2,
+.setting-key {
+  overflow-wrap: anywhere;
+}
+.settings-body h2,
+.settings-empty h2 {
+  font-size: 16px;
+}
+.settings-body p,
+.settings-empty p {
+  font-size: 13px;
+  color: var(--muted);
+}
+.settings-empty {
+  text-align: center;
+  padding: 40px 24px;
+}
+.settings-empty p {
+  max-width: 420px;
+  margin: 8px auto;
+}
+.settings-tools {
+  border-bottom: 1px solid var(--edge);
+  justify-content: space-between;
+}
+.settings-tools label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-workspace input:not([type="checkbox"]),
+.settings-workspace textarea,
+.settings-workspace select {
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: white;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  padding: 7px 9px;
+  max-width: 100%;
+  min-width: 0;
+}
+.settings-add {
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  background: #f4f7fb;
+}
+.settings-add label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+.settings-group {
+  padding: 14px 18px;
+}
+.settings-group h3 {
+  font-size: 14px;
+  margin: 0 0 6px;
+  color: var(--muted);
+}
+.setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(125px, 32%);
+  gap: 14px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--edge);
+}
+.setting-row p {
+  margin: 4px 0 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.setting-key {
+  font: 13px var(--mono);
+  font-weight: 600;
+}
+.setting-row small {
+  font-size: 10px;
+  color: var(--muted);
+}
+.setting-input {
+  justify-content: flex-end;
+}
+.setting-input input:not([type="checkbox"]),
+.setting-input select,
+.setting-input textarea {
+  width: 100%;
+}
+.setting-input textarea {
+  resize: vertical;
+}
+.settings-change small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.setting-boolean {
+  font-size: 13px;
+}
+.settings-group summary,
+.settings-change summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 6px 0;
+}
+.settings-note {
+  margin: 0;
+  padding: 8px 18px 14px;
+}
+.settings-actions {
+  flex-wrap: wrap;
+}
+.settings-change {
+  margin-top: 14px;
+}
+.settings-change code {
+  font-size: 12px;
+}
+.settings-change pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+  padding: 6px 10px;
+  font: 12px var(--mono);
+  border-radius: 4px;
+}
+.setting-before {
+  background: #fdf0ee;
+}
+.setting-after {
+  background: #eaf5ed;
+}
+@media (max-width: 760px) {
+  .setting-row {
+    grid-template-columns: 1fr;
+  }
+  .setting-input {
+    justify-content: flex-start;
+  }
+  .settings-source {
+    flex-wrap: wrap;
+  }
+}
+
+main[hidden] { display: none; }

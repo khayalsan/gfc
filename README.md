@@ -1,6 +1,6 @@
 # GFC
 
-GFC turns an installed command-line program into a local desktop form. Inspect a tool’s help, edit its arguments, preview the command and run it. Save frequently used combinations as profiles.
+GFC turns an installed command-line program into a local desktop form. Inspect a tool’s help, edit its arguments, preview the command and run it. Save frequently used combinations as profiles. Use the Settings workspace to edit a tool’s JSON or TOML configuration on disk.
 
 ![GFC running nproc with one processing unit excluded, showing the generated controls, argument preview and result](docs/command-studio.png)
 
@@ -25,6 +25,17 @@ npm run tauri dev
 In **Controls → Edit fields**, each row shows whether it was inferred, edited or added. Edit the argument spelling, control type, choices or value syntax. For an undocumented config option, click **Add field**, enter its spelling (for example, `--config`), select **File or config path** and apply it. Click **Done editing** to fill in the form. Hide a field to omit it from generated arguments. Return to the editor to show it again, reset a correction or remove an added field.
 
 Help formats vary. **Help text** shows the source used for inference. **Exact arguments** lets you specify the full argument order after the selected subcommands, repeat flags, enter empty values and express syntax the form missed. Enter one argument per row, including any spaces it contains. Path and config options pass a filename to the selected program. The program reads its own configuration.
+
+## Edit a tool’s settings
+
+1. Choose **Settings → Open config** and select a local JSON object or TOML document. GFC groups scalar values by section. Strings become text fields, numbers become numeric inputs, and booleans become switches. Use **Find a setting** to filter by name or description.
+2. A root `$schema` such as `"./schema.json"` can name a JSON schema beside the config. Use **Choose local schema** for a different location or a config with an online schema URL. Schema lookup stays on your machine. Without an applicable schema, the form shows the values already in the file. Other supported keys may exist.
+3. Edit the values you want to change. Under **Available fields**, schema defaults are suggestions. **Set value** deliberately adds a missing JSON scalar. In inferred JSON, **Add field** adds a named scalar to an existing object. TOML supports changes to existing scalar values and displays available schema fields as guidance.
+4. Choose **Preview changes** to see the exact text substitutions. Opening, editing the form, and previewing leave the file untouched. **Apply changes** writes the reviewed version and reads it back. If the file changes on disk, discard the pending edits and reopen it.
+
+GFC reads common scalar declarations from Draft 7 and 2020-12 schemas, including document-local JSON Pointer references, choices, descriptions, number ranges and defaults. Validation covers supported scalar constraints. Tool-specific rules and complex schema conditions can require validation by the tool itself. Arrays, TOML dates and other unsupported values remain in their original form. Applying an edit preserves unrelated bytes, including TOML comments, line endings and JSON formatting.
+
+Choose regular UTF-8 files up to 512 KiB. GFC caps nesting, form size and pending edits. Link targets, read-only files and files whose access metadata cannot be safely retained can prevent Apply. Config values and previews stay in this workspace. Settings are separate from saved command profiles.
 
 ## Reuse a command
 
@@ -60,7 +71,7 @@ On Linux with WebKitWebDriver, Python 3, GNU coreutils and a display, run the de
 npm run test:desktop -- src-tauri/target/debug/gfc
 ```
 
-For a headless machine with Xvfb, prefix the last command with `xvfb-run -a dbus-run-session --`. Supply the corresponding binary path if you set `CARGO_TARGET_DIR`. Set `GFC_DESKTOP_DEB` to the path of a locally built Debian package to check filename recognition and the packaged association through GIO. Set `GFC_X11_DIALOG_TEST=1` on an English-language X11 test desktop with xdotool and Thunar configured as its file manager to also exercise native open, export and folder browsing.
+For a headless machine with Xvfb, prefix the last command with `xvfb-run -a dbus-run-session --`. Supply the corresponding binary path if you set `CARGO_TARGET_DIR`. Set `GFC_DESKTOP_DEB` to the path of a locally built Debian package to check filename recognition and the packaged association through GIO. Set `GFC_X11_DIALOG_TEST=1` on an English-language X11 test desktop with xdotool and Thunar configured as its file manager to also exercise native open, export, folder browsing and Settings. The Settings check uses a disposable copy of GFC’s own Tauri config with the matching schema from the locked Tauri CLI, plus an independent prompt-style TOML fixture. It checks read-only preview, exact read-back, validation and stale writes.
 
 The Windows installer smoke script covers cold and warm file association and offline form restoration. It requires an interactive Windows desktop to verify the installed behavior. [Windows test instructions](tests/windows/README.md)
 

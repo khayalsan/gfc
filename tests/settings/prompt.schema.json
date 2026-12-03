@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "$defs": {
+    "delay": {
+      "type": "integer",
+      "description": "Maximum time for prompt commands, in milliseconds.",
+      "minimum": 50,
+      "maximum": 2000,
+      "default": 500
+    }
+  },
+  "properties": {
+    "command_timeout": { "$ref": "#/$defs/delay" },
+    "add_newline": { "type": "boolean", "description": "Start on a new line." },
+    "character": {
+      "type": "object",
+      "properties": {
+        "disabled": { "type": "boolean" },
+        "style": { "type": "string", "enum": ["green", "blue", "purple"] }
+      }
+    }
+  }
+}
