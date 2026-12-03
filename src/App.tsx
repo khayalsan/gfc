@@ -23,12 +23,14 @@ import {
   Plus,
   Save,
   ScanLine,
+  Settings2,
   SlidersHorizontal,
   SquareTerminal,
   Terminal,
   Trash2,
   X,
 } from "lucide-react";
+import { SettingsWorkspace } from "./SettingsWorkspace";
 import { Fields, Arguments } from "./Controls";
 import { Console, type Output } from "./Console";
 import { buildArgs, parseHelp } from "./help";
@@ -90,7 +92,7 @@ export default function App() {
     plain: Document;
     menus: Document;
   } | null>(null);
-  const [view, setView] = useState<"studio" | "profiles">("studio");
+  const [view, setView] = useState<"studio" | "profiles" | "settings">("studio");
   const [program, setProgram] = useState("");
   const [commands, setCommands] = useState<string[]>([]);
   const [inspection, setInspection] = useState<Output | null>(null);
@@ -363,7 +365,7 @@ export default function App() {
       ? sharing.menus
       : sharing.plain
     : null;
-  const currentTitle = view === "studio" ? "Command studio" : "Saved profiles";
+  const currentTitle = { studio: "Command studio", settings: "Settings", profiles: "Saved profiles" }[view];
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -404,6 +406,15 @@ export default function App() {
             <Bookmark />
             Saved profiles<span className="count">{profiles.length}</span>
           </button>
+          <button
+            title="Settings"
+            className={"nav " + (view === "settings" ? "active" : "")}
+            disabled={!!busy}
+            onClick={() => setView("settings")}
+          >
+            <Settings2 />
+            Settings
+          </button>
         </section>
         <section className="shortcuts">
           <h2>Quick select</h2>
@@ -437,7 +448,10 @@ export default function App() {
           </div>
           <span className="version">v{__APP_VERSION__}</span>
         </header>
-        <main>
+        <main hidden={view !== "settings"}>
+          <SettingsWorkspace />
+        </main>
+        <main hidden={view === "settings"}>
           <div className="page-head">
             <div>
               <h1>{currentTitle}</h1>
