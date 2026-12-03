@@ -1,0 +1,71 @@
+name: Windows installer smoke
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-2022
+    timeout-minutes: 55
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}\src-tauri\target
+      RUSTUP_TOOLCHAIN: 1.100.1
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - name: Install toolchain and dependencies
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm ci
+      - name: Test models and build native tests
+        shell: pwsh
+        run: |
+          npm test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build native fixture and unsigned x64 installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path smoke-logs,smoke-package
+          rustc --edition=2024 --target x86_64-pc-windows-msvc tests/windows/fixture.rs -o "$env:RUNNER_TEMP/gfc-fixture.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run tauri build -- --ci --no-sign --bundles nsis --target x86_64-pc-windows-msvc -- --locked 2>&1 | Tee-Object smoke-logs/build.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $files = @(Get-ChildItem "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe")
+          if ($files.Count -ne 1) { throw "Expected one NSIS setup executable" }
+          if ((Get-AuthenticodeSignature $files[0].FullName).Status -ne 'NotSigned') { throw "Expected an unsigned installer" }
+          Copy-Item $files[0].FullName smoke-package/
+          $digest = (Get-FileHash $files[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          @{ version=(Get-Content package.json -Raw | ConvertFrom-Json).version; commit=$env:GITHUB_SHA; file=$files[0].Name; sha256=$digest } |
+            ConvertTo-Json | Set-Content smoke-package/manifest.json -Encoding utf8NoBOM
+      - name: Install and exercise the packaged application
+        shell: pwsh
+        run: |
+          $manifest = Get-Content smoke-package/manifest.json -Raw | ConvertFrom-Json
+          $installer = (Resolve-Path (Join-Path smoke-package $manifest.file)).Path
+          powershell.exe -NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -File tests/windows/smoke.ps1 -Installer $installer -Fixture "$env:RUNNER_TEMP/gfc-fixture.exe" -LogDirectory smoke-logs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash $installer).Hash.ToLowerInvariant() -ne $manifest.sha256) { throw "Installer changed during smoke test" }
+      - name: Store the tested package
+        id: upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: windows-x64-tested-${{ github.run_id }}-${{ github.run_attempt }}
+          path: smoke-package/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Store diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: windows-smoke-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: smoke-logs/
+          if-no-files-found: warn
+          retention-days: 7
