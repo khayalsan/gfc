@@ -1,6 +1,6 @@
 # Windows installer smoke check
 
-The Windows installer workflow starts only through manual dispatch. It builds an unsigned x64 NSIS installer with the locked dependencies, installs that file in a disposable user session, and drives the installed GFC window through Windows UI Automation. The fixture reads a unique token from a config filename containing spaces. Its output must appear in the console before and after an app restart.
+The Windows installer workflow starts only through manual dispatch. It builds an unsigned x64 NSIS installer with the locked dependencies, installs that file in a disposable user session, and drives the installed GFC window through Windows UI Automation. The fixture reads a unique token from a config filename containing spaces. Its output must appear in the console before and after an app restart. The check then opens an external copy of the profile through its registered Windows association, first with GFC running and then with it closed. It checks the offline form, saved config value, disabled Run button and library file count.
 
 The workflow uploads the tested installer and a manifest containing its SHA-256, version and commit. The installer is hashed before installation and again after the desktop check. Build output, the smoke transcript and a UI tree on desktop-test failure are retained as separate diagnostic artifacts.
 

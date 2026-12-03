@@ -10,6 +10,14 @@
     "allow-run-command",
     "allow-choose-file",
     "allow-import-profile",
-    "allow-export-profile"
+    "allow-export-profile",
+    "allow-list-profiles",
+    "allow-read-library-profile",
+    "allow-save-library-profile",
+    "allow-delete-library-profile",
+    "allow-open-profiles-folder",
+    "allow-next-document",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
   ]
 }

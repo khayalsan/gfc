@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "GFC",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "identifier": "dev.khayal.gfc",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -32,6 +32,29 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "gfc"
+        ],
+        "name": "GFC profile",
+        "description": "GFC profile document",
+        "mimeType": "application/x-gfc-profile",
+        "role": "Editor"
+      }
+    ],
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/mime/packages/dev.khayal.gfc.xml": "resources/gfc-profile.xml"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/share/mime/packages/dev.khayal.gfc.xml": "resources/gfc-profile.xml"
+        }
+      }
+    }
   }
 }

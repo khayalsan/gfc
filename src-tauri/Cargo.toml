@@ -1,6 +1,6 @@
 [package]
 name = "gfc"
-version = "0.3.0"
+version = "0.4.0"
 description = "A local command workbench"
 authors = ["khayalsan"]
 edition = "2024"
@@ -24,6 +24,10 @@ tokio = { version = "1", features = ["process", "io-util", "time", "macros", "sy
 serde = { version = "1", features = ["derive"] }
 tempfile = "3"
 process-wrap = { version = "11", default-features = false, features = ["tokio1", "process-group", "job-object", "creation-flags", "kill-on-drop"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-opener = "2"
+serde_json = "1"
+sha2 = "0.10"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
@@ -32,3 +36,6 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+[target."cfg(unix)".dependencies]
+libc = "0.2"

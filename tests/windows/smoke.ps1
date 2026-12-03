@@ -50,8 +50,7 @@ function Enter-Text([string]$Name, [string]$Text) {
     [Windows.Forms.SendKeys]::SendWait('^v')
     Wait-For { $edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq $Text } "value of $Name" | Out-Null
 }
-function Launch {
-    $script:app = Start-Process -FilePath (Join-Path $installDir 'gfc.exe') -PassThru
+function Attach-Window {
     $script:window = Wait-For {
         $script:app.Refresh()
         if ($script:app.MainWindowHandle -ne [IntPtr]::Zero) {
@@ -59,6 +58,10 @@ function Launch {
         }
     } 'installed desktop window'
     Wait-For { Find-Control Edit 'Executable name or absolute path' } 'studio' | Out-Null
+}
+function Launch {
+    $script:app = Start-Process -FilePath (Join-Path $installDir 'gfc.exe') -PassThru
+    Attach-Window
 }
 function Close-App {
     if ($script:app -and !$script:app.HasExited) {
@@ -109,6 +112,8 @@ try {
     Check-Output
     Press 'Save profile'
     Enter-Text 'Profile name' $profileName
+    $remember = Wait-For { Find-Control CheckBox 'Remember reviewed non-secret values' -Prefix } 'local defaults checkbox'
+    $remember.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
     Press 'Save'
     Press 'Saved profiles' -Prefix
     Wait-For { Find-Control Button 'Open' } 'saved profile' | Out-Null
@@ -118,6 +123,27 @@ try {
     Press 'Open'
     Press 'Inspect help'
     Check-Output
+    $profiles = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'dev.khayal.gfc/Profiles'
+    $savedFile = Join-Path $profiles ("GFC-" + $profileName + ".gfc")
+    $external = Join-Path $root 'External document.gfc'
+    Copy-Item -LiteralPath $savedFile -Destination $external
+    $before = @(Get-ChildItem -LiteralPath $profiles -Filter '*.gfc').Count
+    foreach ($cold in @($false,$true)) {
+        if ($cold) { Close-App }
+        Invoke-Item -LiteralPath $external
+        if ($cold) {
+            $script:app = Wait-For {
+                Get-Process -Name gfc -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $installDir 'gfc.exe') } | Select-Object -First 1
+            } 'associated GFC process'
+            Attach-Window
+        }
+        Wait-For { Find-Control Button 'Save to Library' } 'externally opened form' | Out-Null
+        $field = Wait-For { Find-Control Edit '--config' } 'config default before inspection'
+        if ($field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -cne $config) { throw 'Offline config default changed' }
+        if (Find-Control Button 'Run command') { throw 'Run was enabled before inspection' }
+        if (@(Get-ChildItem -LiteralPath $profiles -Filter '*.gfc').Count -ne $before) { throw 'External document was saved implicitly' }
+    }
+    Write-Host "PASS: cold and warm .gfc document association opened an offline form."
     Write-Host "PASS: installed GFC inspected a native CLI, passed a config path containing spaces, captured its output and reopened the saved profile after restart."
 } catch {
     if ($script:window) {
@@ -131,6 +157,7 @@ try {
 } finally {
     try {
         Close-App
+        if ($savedFile -and (Test-Path -LiteralPath $savedFile)) { Remove-Item -LiteralPath $savedFile }
         $uninstall = Join-Path $installDir 'uninstall.exe'
         if (Test-Path -LiteralPath $uninstall) { Run-Installer $uninstall "/S _?=$installDir" }
     } finally {

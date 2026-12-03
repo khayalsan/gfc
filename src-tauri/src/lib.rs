@@ -1,12 +1,9 @@
+mod documents;
 mod runner;
+use documents::*;
 
 use runner::{Output, execute, resolve};
-use std::{
-    fs::File,
-    io::{Read, Write},
-    path::PathBuf,
-    time::Duration,
-};
+use std::{path::PathBuf, time::Duration};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::Mutex;
@@ -77,66 +74,46 @@ async fn choose_file(app: AppHandle) -> Result<Option<String>, String> {
     .transpose()
 }
 
-const PROFILE_LIMIT: usize = 256 * 1024;
-
-#[tauri::command]
-async fn import_profile(app: AppHandle) -> Result<Option<String>, String> {
-    let Some(file) = app
-        .dialog()
-        .file()
-        .add_filter("GFC profile", &["json"])
-        .blocking_pick_file()
-    else {
-        return Ok(None);
-    };
-    let mut data = String::new();
-    File::open(file.into_path().map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?
-        .take((PROFILE_LIMIT + 1) as u64)
-        .read_to_string(&mut data)
-        .map_err(|e| e.to_string())?;
-    if data.len() > PROFILE_LIMIT {
-        return Err("Profile exceeds 256 KiB.".into());
-    }
-    Ok(Some(data))
-}
-
-#[tauri::command]
-async fn export_profile(app: AppHandle, data: String) -> Result<bool, String> {
-    if data.len() > PROFILE_LIMIT {
-        return Err("Profile exceeds 256 KiB.".into());
-    }
-    let Some(file) = app
-        .dialog()
-        .file()
-        .set_file_name("command.gfc.json")
-        .add_filter("GFC profile", &["json"])
-        .blocking_save_file()
-    else {
-        return Ok(false);
-    };
-    let path = file.into_path().map_err(|e| e.to_string())?;
-    let mut temporary =
-        tempfile::NamedTempFile::new_in(path.parent().ok_or("Invalid destination.")?)
-            .map_err(|e| e.to_string())?;
-    temporary
-        .write_all(data.as_bytes())
-        .map_err(|e| e.to_string())?;
-    temporary.persist(path).map_err(|e| e.to_string())?;
-    Ok(true)
-}
-
 pub fn run() {
     tauri::Builder::default()
+        .manage(Incoming::default())
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            enqueue(
+                app,
+                args.into_iter()
+                    .skip(1)
+                    .map(|p| PathBuf::from(&cwd).join(p)),
+            );
+        }))
+        .setup(|app| {
+            enqueue(app.handle(), std::env::args_os().skip(1).map(PathBuf::from));
+            Ok(())
+        })
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(Session::default())
         .invoke_handler(tauri::generate_handler![
             inspect_help,
             run_command,
             choose_file,
             import_profile,
-            export_profile
+            export_profile,
+            list_profiles,
+            read_library_profile,
+            save_library_profile,
+            delete_library_profile,
+            open_profiles_folder,
+            next_document
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running GFC");
+        .build(tauri::generate_context!())
+        .expect("error while running GFC")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                enqueue(
+                    _app,
+                    urls.into_iter().filter_map(|url| url.to_file_path().ok()),
+                );
+            }
+        });
 }
