@@ -141,6 +141,14 @@ export function FieldEditor({ inferred, edits, change }: Props) {
           </>
         )}
         <label>
+          <input
+            type="checkbox"
+            checked={!!draft.optional}
+            onChange={(e) => setDraft({ ...draft, optional: e.target.checked })}
+          />
+          Optional input · recipients may skip this field
+        </label>
+        <label>
           Description
           <input
             value={draft.description}

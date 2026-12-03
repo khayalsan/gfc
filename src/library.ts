@@ -74,7 +74,7 @@ async function migrate() {
           continue;
         }
         const safe = forStorage(old, "local");
-        const data = JSON.stringify(safe, null, 2) + "\n";
+        let data = JSON.stringify(safe, null, 2) + "\n";
         // A previous launch may have committed the file but not yet recorded verification.
         try {
           await writeDocument(id, safe);
@@ -82,7 +82,32 @@ async function migrate() {
           const existing = await invoke<Contents>("read_library_profile", {
             id,
           }).catch(() => null);
-          if (existing?.data !== data) throw e;
+          if (existing?.data !== data) {
+            // An earlier app may have written its v2 migration copy just before it exited.
+            // Accept only the exact bytes that version would have produced for this item.
+            const prior = {
+              ...safe,
+              version: 2,
+              mode: "controls",
+              review: undefined,
+            };
+            const withConfig = JSON.stringify(prior, null, 2) + "\n";
+            const withoutConfig =
+              JSON.stringify(
+                prior,
+                (key, value) =>
+                  key === "config" && typeof value === "boolean"
+                    ? undefined
+                    : value,
+                2,
+              ) + "\n";
+            if (
+              !existing ||
+              ![withConfig, withoutConfig].includes(existing.data)
+            )
+              throw e;
+            data = existing.data;
+          }
         }
         const check = await invoke<Contents>("read_library_profile", { id });
         if (check.data !== data) throw Error("Migration read-back failed.");

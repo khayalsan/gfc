@@ -154,3 +154,12 @@ test("a generic data path and an explicitly ordinary file stay outside Settings"
   assert(!configField({ ...fields[0], config: false }));
   assert(configField({ ...fields[1], config: true }));
 });
+
+test("optional review needs positive synopsis evidence", () => {
+  const { fields } = parseHelp(
+    "Usage: demo [--caption TEXT] --config FILE [INPUT]\nOptions:\n  --caption TEXT  Caption\n  --config FILE  Settings",
+  );
+  assert.equal(fields.find((f) => f.key === "--caption").optional, true);
+  assert(!fields.find((f) => f.key === "--config").optional);
+  assert.equal(fields.find((f) => f.key === "pos:INPUT").optional, true);
+});
