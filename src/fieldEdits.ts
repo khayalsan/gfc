@@ -81,6 +81,7 @@ export function readForm(input: unknown): Form {
       (f.kind !== "flag" && f.kind !== "value" && f.kind !== "position") ||
       typeof f.attached !== "boolean" ||
       typeof f.file !== "boolean" ||
+      (f.config !== undefined && typeof f.config !== "boolean") ||
       (f.secret !== undefined && typeof f.secret !== "boolean") ||
       !Array.isArray(f.choices) ||
       f.choices.length > 128 ||
@@ -95,6 +96,7 @@ export function readForm(input: unknown): Form {
       description: f.description,
       attached: f.attached,
       file: f.file,
+      ...(f.config !== undefined ? { config: f.config } : {}),
       ...(f.secret ? { secret: true } : {}),
       choices: f.choices,
     };

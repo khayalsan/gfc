@@ -1,6 +1,6 @@
 [package]
 name = "gfc"
-version = "0.5.0"
+version = "0.6.0"
 description = "A local command workbench"
 authors = ["khayalsan"]
 edition = "2024"
@@ -18,6 +18,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+uuid = { version = "1", features = ["v4"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tokio = { version = "1", features = ["process", "io-util", "time", "macros", "sync"] }
@@ -41,7 +42,6 @@ strip = true
 
 [target."cfg(unix)".dependencies]
 libc = "0.2"
-uuid = { version = "1", features = ["v4"] }
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]

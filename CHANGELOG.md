@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- Open an explicitly selected command config in Settings and return to the populated form.
+- Distinguish ordinary file arguments from config documents. Typed, imported and stale paths require a fresh local selection before editing.
+
 ## 0.5.0
 
 - Generate editable Settings forms from local JSON and TOML configs, with nested sections, search and deliberately added JSON fields.

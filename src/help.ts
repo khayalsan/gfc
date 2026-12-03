@@ -7,6 +7,7 @@ export type Field = {
   choices: string[];
   attached: boolean;
   file?: boolean;
+  config?: boolean;
   secret?: boolean;
 };
 
@@ -51,6 +52,16 @@ function option(signature: string, description: string): Field | undefined {
   };
 }
 
+export function configField(f: Field): boolean {
+  return (
+    !!f.file &&
+    !f.secret &&
+    (f.config ??
+      [f.name, f.hint].some((s) =>
+        /^(?:--?)?(?:config|configuration)(?:[-_]?(?:file|path))?$/i.test(s),
+      ))
+  );
+}
 function isPath(name: string, hint: string): boolean {
   return /(?:^|[-_ ])(?:config|file|path|filename|input|source)(?:$|[-_ ])/i.test(
     name + " " + hint,

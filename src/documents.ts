@@ -1,4 +1,4 @@
-import { buildArgs, type Field } from "./help.ts";
+import { buildArgs, configField, type Field } from "./help.ts";
 import { effectiveFields, readForm, type Form } from "./fieldEdits.ts";
 import { readProfile, type Profile } from "./profiles.ts";
 
@@ -100,6 +100,7 @@ export function forStorage(
     return {
       ...f,
       file: !!f.file,
+      config: configField(f),
       secret,
       description: portable || secret ? "" : f.description,
       hint: portable || secret ? "" : f.hint,

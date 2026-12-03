@@ -22,9 +22,11 @@ npm run tauri dev
 3. Fill in the generated controls. Common flags become switches, declared choices become menus, and value-taking options and positional arguments become fields. For example, on a system with GNU `wc`, choose **Word count**, inspect help, enable `--lines` and choose a text file for `FILE`.
 4. Review **Argument preview** and click **Run command**. The console displays standard output, standard error, elapsed time and exit status.
 
-In **Controls → Edit fields**, each row shows whether it was inferred, edited or added. Edit the argument spelling, control type, choices or value syntax. For an undocumented config option, click **Add field**, enter its spelling (for example, `--config`), select **File or config path** and apply it. Click **Done editing** to fill in the form. Hide a field to omit it from generated arguments. Return to the editor to show it again, reset a correction or remove an added field.
+In **Controls → Edit fields**, each row shows whether it was inferred, edited or added. Edit the argument spelling, control type, choices or value syntax. For an undocumented config option, click **Add field**, enter its spelling (for example, `--config`), select **Config file path** and apply it. Click **Done editing** to fill in the form. Hide a field to omit it from generated arguments. Return to the editor to show it again, reset a correction or remove an added field.
 
 Help formats vary. **Help text** shows the source used for inference. **Exact arguments** lets you specify the full argument order after the selected subcommands, repeat flags, enter empty values and express syntax the form missed. Enter one argument per row, including any spaces it contains. Path and config options pass a filename to the selected program. The program reads its own configuration.
+
+For a config argument such as `--config`, choose a JSON or TOML file and click **Edit config** to open it in Settings. **Back to command** restores the form. A typed or imported path needs a local picker selection. GFC also asks you to choose again if the selected file changed outside the app. Pick **File path** in the field editor for ordinary data, or **Config file path** to explicitly enable this handoff.
 
 ## Edit a tool’s settings
 

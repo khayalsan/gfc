@@ -12,6 +12,8 @@ fn main() {
         "open_profiles_folder",
         "next_document",
         "open_settings",
+        "pick_command_config",
+        "open_command_config",
         "choose_settings_schema",
         "preview_settings",
         "apply_settings",

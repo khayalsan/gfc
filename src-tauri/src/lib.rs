@@ -80,6 +80,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(Incoming::default())
         .manage(Settings::default())
+        .manage(ConfigGrants::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             enqueue(
                 app,
@@ -108,6 +109,8 @@ pub fn run() {
             open_profiles_folder,
             next_document,
             open_settings,
+            pick_command_config,
+            open_command_config,
             choose_settings_schema,
             preview_settings,
             apply_settings

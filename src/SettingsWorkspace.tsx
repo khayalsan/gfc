@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   FileCog,
@@ -30,7 +30,8 @@ type Field = {
   locked: boolean;
   declared: boolean;
 };
-type Config = {
+export type Config = {
+  path: string;
   revision: number;
   name: string;
   format: "json" | "toml";
@@ -74,8 +75,16 @@ function guidance(f: Field) {
     parts.push("Default " + JSON.stringify(f.default));
   return parts.join(" · ");
 }
-export function SettingsWorkspace() {
-  const [config, setConfig] = useState<Config | null>(null);
+export function SettingsWorkspace({
+  initial,
+  onBlocked,
+  back,
+}: {
+  initial: Config | null;
+  onBlocked: (value: boolean) => void;
+  back: () => void;
+}) {
+  const [config, setConfig] = useState<Config | null>(initial);
   const [drafts, setDrafts] = useState(new Map<string, Draft>());
   const [preview, setPreview] = useState<Preview | null>(null);
   const [filter, setFilter] = useState("");
@@ -86,6 +95,9 @@ export function SettingsWorkspace() {
   const [group, setGroup] = useState("[]");
   const [name, setName] = useState("");
   const [kind, setKind] = useState<Kind>("string");
+  useEffect(() => {
+    onBlocked(busy || drafts.size > 0);
+  }, [busy, drafts.size, onBlocked]);
   async function action(work: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -333,6 +345,11 @@ export function SettingsWorkspace() {
       <div className="page-head">
         <div>
           <h1>Settings</h1>
+          {initial && (
+            <button className="text-button" onClick={back}>
+              Back to command
+            </button>
+          )}
           <p>Edit a tool’s local configuration.</p>
         </div>
         <button
@@ -372,6 +389,7 @@ export function SettingsWorkspace() {
             <FileJson size={22} />
             <div>
               <h2>{config.name}</h2>
+              <p className="config-location">{config.path}</p>
               <p>
                 {config.schemaName
                   ? "Local schema · " + config.schemaName

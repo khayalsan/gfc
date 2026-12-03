@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Field } from "./help";
+import { configField, type Field } from "./help";
 import { fieldProblem, type Edit } from "./fieldEdits";
 
 type Props = {
@@ -16,7 +16,7 @@ export function FieldEditor({ inferred, edits, change }: Props) {
   const overrides = new Map(edits.map((e) => [e.key, e]));
   const keys = new Set([...base.keys(), ...overrides.keys()]);
   function edit(field: Field) {
-    setDraft({ ...field, file: !!field.file });
+    setDraft({ ...field, file: !!field.file, config: configField(field) });
     setChoiceText(field.choices.join(", "));
     setError("");
   }
@@ -34,6 +34,7 @@ export function FieldEditor({ inferred, edits, change }: Props) {
           : choiceText.split(",").map((x) => x.trim()),
       attached: draft.kind === "value" && draft.attached,
       file: draft.kind !== "flag" && draft.file,
+      config: draft.kind !== "flag" && !!draft.config && !!draft.file,
       secret: draft.kind !== "flag" && !!draft.secret,
     };
     const duplicate = [...keys].some(
@@ -90,18 +91,28 @@ export function FieldEditor({ inferred, edits, change }: Props) {
             <label>
               Input type
               <select
-                value={draft.secret ? "secret" : draft.file ? "file" : "text"}
+                value={
+                  draft.secret
+                    ? "secret"
+                    : draft.config
+                      ? "config"
+                      : draft.file
+                        ? "file"
+                        : "text"
+                }
                 onChange={(e) =>
                   setDraft({
                     ...draft,
-                    file: e.target.value === "file",
+                    file: ["file", "config"].includes(e.target.value),
+                    config: e.target.value === "config",
                     secret: e.target.value === "secret",
                   })
                 }
               >
                 <option value="text">Text or choices</option>
                 <option value="secret">Secret (session only)</option>
-                <option value="file">File or config path</option>
+                <option value="file">File path</option>
+                <option value="config">Config file path</option>
               </select>
             </label>
             {draft.kind === "value" && (

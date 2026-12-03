@@ -7,6 +7,7 @@ use std::{
     path::Path,
 };
 
+#[derive(Clone)]
 pub struct Metadata {
     inner: fs::Metadata,
     links: u64,
@@ -123,9 +124,43 @@ impl Selected {
             Ok(f)
         }
     }
+    pub fn snapshot(&self) -> Result<Metadata> {
+        let meta = Metadata::inspect(&self.open(&self.name)?)?;
+        if !meta.is_file() || meta.links != 1 || meta.len() > MAX_BYTES as u64 {
+            return Err("Choose a regular JSON or TOML config up to 512 KiB.".into());
+        }
+        Ok(meta)
+    }
     pub fn read(&self, name: &OsStr) -> Result<(String, Metadata)> {
+        self.read_matching(name, None)
+    }
+    pub fn read_matching(
+        &self,
+        name: &OsStr,
+        expected: Option<&Metadata>,
+    ) -> Result<(String, Metadata)> {
         let f = self.open(name)?;
         let meta = Metadata::inspect(&f)?;
+        if let Some(original) = expected {
+            #[cfg(unix)]
+            let same = {
+                use std::os::unix::fs::MetadataExt;
+                meta.dev() == original.dev()
+                    && meta.ino() == original.ino()
+                    && meta.ctime() == original.ctime()
+                    && meta.ctime_nsec() == original.ctime_nsec()
+            };
+            #[cfg(windows)]
+            let same = meta.identity == original.identity
+                && meta.created().ok() == original.created().ok();
+            if !same
+                || meta.links != 1
+                || meta.len() != original.len()
+                || meta.modified().ok() != original.modified().ok()
+            {
+                return Err("Selected config changed. Choose it again to edit.".into());
+            }
+        }
         if name != self.name && meta.links != 1 {
             return Err("Linked schema associations are unsupported.".into());
         }

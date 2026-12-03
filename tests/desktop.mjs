@@ -1,4 +1,5 @@
 // Drives the built Tauri window through WebKitGTK's W3C WebDriver endpoint.
+import { checkCommandConfig } from "./command-config-desktop.mjs";
 import { checkSettings } from "./settings-desktop.mjs";
 import assert from "node:assert/strict";
 import {
@@ -421,6 +422,15 @@ try {
       if (windowId(pattern) === id) xdo("key", "Return");
       await until(() => windowId(pattern) !== id, "completed native dialog");
     }
+    await checkCommandConfig({
+      scratch,
+      button,
+      cssClick,
+      type,
+      waitFor,
+      chooseNative,
+      script,
+    });
     await checkSettings({
       scratch,
       button,
