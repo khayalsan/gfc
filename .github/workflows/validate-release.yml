@@ -1,0 +1,41 @@
+name: Validate Windows release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      smoke_run_id:
+        description: Optional successful Windows smoke run ID at this main revision
+        type: string
+        required: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  validate:
+    if: github.repository == 'khayalsan/gfc' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test release validation
+        run: python3 -m unittest discover -s scripts/release -v
+      - name: Check versions and changelog
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SMOKE_RUN_ID: ${{ inputs.smoke_run_id }}
+        run: python3 scripts/release/validation.py --smoke-run "$SMOKE_RUN_ID"
+      - name: Download the selected native test artifact
+        if: steps.candidate.outputs.artifact_id != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          artifact-ids: ${{ steps.candidate.outputs.artifact_id }}
+          run-id: ${{ inputs.smoke_run_id }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: tested-package
+      - name: Verify installer and report its checksum
+        if: steps.candidate.outputs.artifact_id != ''
+        run: python3 scripts/release/validation.py --artifact tested-package
