@@ -1,9 +1,16 @@
 // Drives the built Tauri window through WebKitGTK's W3C WebDriver endpoint.
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  mkdir,
+  rm,
+  writeFile,
+  readdir,
+  readFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { spawn } from "node:child_process";
+import { basename, join, resolve } from "node:path";
+import { execFileSync, spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { once } from "node:events";
 import { createServer } from "node:net";
@@ -44,6 +51,25 @@ const env = {
 };
 for (const key of ["XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"])
   await mkdir(env[key]);
+// Optional: exercise the actual Debian package's MIME association with GIO in an isolated desktop.
+const deb = process.env.GFC_DESKTOP_DEB;
+if (deb) {
+  const installed = join(scratch, "package");
+  execFileSync("dpkg-deb", ["-x", resolve(deb), installed]);
+  const share = join(installed, "usr/share");
+  env.XDG_DATA_DIRS = [
+    share,
+    process.env.XDG_DATA_DIRS || "/usr/local/share:/usr/share",
+  ].join(":");
+  env.PATH = join(installed, "usr/bin") + ":" + env.PATH;
+  execFileSync("update-mime-database", [join(share, "mime")], { env });
+  execFileSync("update-desktop-database", [join(share, "applications")], {
+    env,
+  });
+  execFileSync("gio", ["mime", "application/x-gfc-profile", "GFC.desktop"], {
+    env,
+  });
+}
 const driver = spawn(
   process.env.WEBKIT_DRIVER || "WebKitWebDriver",
   ["--port=" + port],
@@ -94,11 +120,11 @@ async function type(selector, text) {
 const visibleText = () => script("return document.body.innerText");
 const waitFor = (text) =>
   until(async () => (await visibleText()).includes(text), text);
-async function startApp() {
+async function startApp(args = []) {
   const caps = await request("POST", "/session", {
     capabilities: {
       alwaysMatch: {
-        "webkitgtk:browserOptions": { binary: resolve(binary), args: [] },
+        "webkitgtk:browserOptions": { binary: resolve(binary), args },
       },
     },
   });
@@ -139,6 +165,7 @@ try {
   );
   await button("Save profile");
   await type(".save-form input", "Count lines");
+  await cssClick(".remember input");
   await button("Save");
   await waitFor("Saved “Count lines”");
   await request("DELETE", session);
@@ -146,9 +173,13 @@ try {
   await startApp();
   await cssClick(".nav:nth-of-type(2)");
   await button("Open");
+  await waitFor("Opened “Count lines”");
   assert(await script("return document.querySelector('.run').disabled"));
   await button("Inspect help");
-  await waitFor("Each row is one argument");
+  await until(
+    () => script("return !document.querySelector('.run').disabled"),
+    "inspected executable",
+  );
   await button("Run command");
   await waitFor("Exit 0");
   assert((await visibleText()).includes("3 " + documentPath));
@@ -203,6 +234,7 @@ try {
   await waitFor("None " + documentPath + " demo caption");
   await button("Save profile");
   await type(".save-form input", "Adjusted form");
+  await cssClick(".remember input");
   await button("Save");
   await waitFor("Saved “Adjusted form”");
   await request("DELETE", session);
@@ -213,8 +245,12 @@ try {
     "xpath",
     "//div[contains(@class,'profile-row')][.//h3[.='Adjusted form']]//button[normalize-space(.)='Open']",
   );
+  await waitFor("Opened “Adjusted form”");
   await button("Inspect help");
-  await waitFor("Each row is one argument");
+  await until(
+    () => script("return !document.querySelector('.run').disabled"),
+    "inspected executable",
+  );
   await button("Controls");
   assert.equal(
     await script("return document.querySelector(arguments[0]).value", manual),
@@ -229,6 +265,242 @@ try {
   );
   console.log(
     "PASS: add a config picker, correct an option, hide and restore an inferred field, persist form across restart",
+  );
+  const library = join(env.XDG_DATA_HOME, "dev.khayal.gfc", "Profiles");
+  const before = await readdir(library);
+  assert.equal(before.length, 2);
+  const legacy = {
+    version: 1,
+    name: "Earlier count",
+    program: "wc",
+    commands: [],
+    args: ["--lines", documentPath],
+  };
+  const oldStore = JSON.stringify([legacy, { version: 99 }]);
+  await script(
+    "localStorage.setItem('gfc.profiles.v1',arguments[0])",
+    oldStore,
+  );
+  await request("DELETE", session);
+  session = undefined;
+  const tracked = join(scratch, "offline fixture");
+  const canary = join(scratch, "invocations");
+  await writeFile(
+    tracked,
+    "#!/usr/bin/env python3\nfrom pathlib import Path\nPath(" +
+      JSON.stringify(canary) +
+      ').write_text("invoked")\n',
+    { mode: 0o755 },
+  );
+  const f = {
+    key: "--caption",
+    name: "--caption",
+    hint: "TEXT",
+    description: "Caption",
+    kind: "value",
+    file: false,
+    attached: false,
+    choices: [],
+  };
+  const cold = {
+    format: "gfc-profile",
+    version: 2,
+    scope: "local",
+    mode: "controls",
+    name: "Offline example",
+    program: tracked,
+    fields: [f],
+    commands: [],
+    args: ["--caption", "outside default"],
+    form: { edits: [], values: { "--caption": "outside default" } },
+  };
+  const first = join(scratch, "open from outside.gfc");
+  await writeFile(first, JSON.stringify(cold));
+  await startApp([first]);
+  await waitFor("Opened “Offline example”");
+  assert.equal(
+    await script("return document.getElementById('f---caption').value"),
+    "outside default",
+  );
+  assert(await script("return document.querySelector('.run').disabled"));
+  await until(
+    async () => (await readdir(library)).length === 3,
+    "verified legacy migration",
+  );
+  assert.equal(
+    await script("return localStorage.getItem('gfc.profiles.v1')"),
+    oldStore,
+  );
+  const migrated = (await readdir(library)).find((id) =>
+    id.startsWith("Legacy-"),
+  );
+  assert(migrated);
+  assert(
+    !(await readFile(join(library, migrated), "utf8")).includes(documentPath),
+  );
+  assert.equal(
+    await script(
+      "return localStorage.getItem(arguments[0])",
+      "gfc.migrated." + migrated,
+    ),
+    "verified",
+  );
+  await button("Save to Library");
+  await button("Save");
+  await waitFor("Saved “Offline example”");
+  const localFile = join(library, "GFC-Offline example.gfc");
+  const newFile = await readFile(localFile, "utf8");
+  assert(!newFile.includes("outside default"));
+  const updated = { ...JSON.parse(newFile), name: "External edit" };
+  await writeFile(localFile, JSON.stringify(updated));
+  await button("Save profile");
+  await button("Save");
+  await waitFor("changed on disk");
+  await cssClick("[aria-label='Cancel save']");
+  const second = join(scratch, "second document.gfc");
+  await writeFile(
+    second,
+    JSON.stringify({ ...cold, name: "Another external form" }),
+  );
+  if (deb) {
+    assert.match(
+      execFileSync("gio", ["info", "-a", "standard::content-type", second], {
+        env,
+        encoding: "utf8",
+      }),
+      /application\/x-gfc-profile/,
+    );
+    execFileSync("gio", ["open", second], {
+      env,
+      stdio: "ignore",
+      timeout: 10000,
+    });
+  } else {
+    execFileSync(resolve(binary), [basename(second)], {
+      env,
+      cwd: scratch,
+      stdio: "ignore",
+      timeout: 10000,
+    });
+  }
+  await waitFor("Opened “Another external form”");
+  assert(await script("return document.querySelector('.run').disabled"));
+  assert.equal((await readdir(library)).length, 4);
+  await assert.rejects(readFile(canary), { code: "ENOENT" });
+  await cssClick(".nav:nth-of-type(2)");
+  await waitFor("External edit");
+  await cssClick("summary");
+  await waitFor("Previous profile 2");
+  if (process.env.GFC_X11_DIALOG_TEST) {
+    const xdo = (...args) =>
+      execFileSync("xdotool", args, {
+        env,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+    function windowId(pattern) {
+      try {
+        return xdo("search", "--onlyvisible", "--name", pattern)
+          .split("\n")
+          .at(-1);
+      } catch {
+        return null;
+      }
+    }
+    async function chooseNative(pattern, path) {
+      await until(() => windowId(pattern), "native " + pattern + " dialog");
+      const id = windowId(pattern);
+      xdo("windowfocus", "--sync", id);
+      xdo("key", "ctrl+l");
+      await delay(200);
+      xdo("key", "ctrl+a");
+      xdo("type", "--clearmodifiers", path);
+      xdo("key", "Return");
+      await delay(700);
+      if (windowId(pattern) === id) xdo("key", "Return");
+      await until(() => windowId(pattern) !== id, "completed native dialog");
+    }
+    await button("Open Profiles Folder");
+    await until(
+      () => windowId("Profiles.*Thunar"),
+      "Profiles folder in Thunar",
+    );
+    xdo("windowfocus", "--sync", windowId("Profiles.*Thunar"));
+    xdo("key", "ctrl+w");
+    await until(() => !windowId("Profiles.*Thunar"), "file manager closed");
+    xdo("windowfocus", "--sync", windowId("^GFC$"));
+    await until(
+      () =>
+        script(
+          "return !document.querySelector(arguments[0]).disabled",
+          "[title='Export Adjusted form']",
+        ),
+      "export action ready",
+    );
+    await cssClick("[title='Export Adjusted form']");
+    await waitFor("Review portable document");
+    await cssClick(".remember input");
+    await button("Export .gfc");
+    const portable = join(scratch, "portable copy.gfc");
+    await chooseNative("Save", portable);
+    const saved = JSON.parse(await readFile(portable, "utf8"));
+    assert.equal(saved.scope, "portable");
+    assert.equal(saved.program, "catalog");
+    assert.equal(saved.form.values["--format"], "short");
+    assert(!JSON.stringify(saved).includes(documentPath));
+    const oldPath = join(scratch, "old export.json");
+    await writeFile(oldPath, JSON.stringify(legacy));
+    await button("Open document");
+    await chooseNative("Open", oldPath);
+    await waitFor("Opened “Earlier count” as an external document");
+    assert(
+      (
+        await script("return document.querySelector('.preview').textContent")
+      ).includes(documentPath),
+    );
+    assert(await script("return document.querySelector('.run').disabled"));
+    assert.equal((await readdir(library)).length, 4);
+    await cssClick(".nav:nth-of-type(2)");
+    console.log(
+      "PASS: native file manager, portable export and legacy JSON open via GTK dialogs",
+    );
+  }
+  await button("Review previous defaults");
+  await waitFor("Each row is one argument");
+  assert(
+    (
+      await script("return document.querySelector('.preview').textContent")
+    ).includes(documentPath),
+  );
+  await script(
+    "localStorage.removeItem(arguments[0])",
+    "gfc.migrated." + migrated,
+  );
+  const broken = join(library, "Broken.gfc");
+  await writeFile(broken, JSON.stringify({ version: 123 }));
+  await request("DELETE", session);
+  session = undefined;
+  await startApp();
+  await cssClick(".nav:nth-of-type(2)");
+  await waitFor("External edit");
+  await cssClick("summary");
+  await waitFor("Unsupported GFC document version");
+  assert.equal((await readdir(library)).length, 5);
+  assert.equal(
+    await script(
+      "return localStorage.getItem(arguments[0])",
+      "gfc.migrated." + migrated,
+    ),
+    "verified",
+  );
+  assert.equal(
+    await script("return localStorage.getItem('gfc.profiles.v1')"),
+    oldStore,
+  );
+  console.log(
+    "PASS: cold external file open, warm " +
+      (deb ? "packaged GIO file association" : "second-instance activation") +
+      ", offline form, explicit private save, stale-write detection, migration and restart",
   );
 } catch (error) {
   if (session) console.error(await visibleText().catch(() => ""));

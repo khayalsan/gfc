@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Store each saved profile as a versioned `.gfc` file and open the Profiles folder from the library.
+- Open a profile directly into its stored form, including before the executable is installed. Save an external document to the library explicitly.
+- Separate local defaults from portable exports. Mark sensitive fields as session-only and review the JSON before sharing.
+- Open older JSON exports and migrate existing libraries with per-profile read-back verification and access to previous defaults.
+
 ## 0.3.0
 
 - Add, correct, hide and restore generated controls, including config-file pickers and positional arguments.
