@@ -79,6 +79,68 @@ test("GNU option descriptions do not turn punctuation into arguments", () => {
 });
 
 test("argparse can expose a single subparser", () => {
-  const schema = parseHelp("positional arguments:\n  {show}\n    show  Show a file\noptions:\n  -h, --help  Show help");
+  const schema = parseHelp(
+    "positional arguments:\n  {show}\n    show  Show a file\noptions:\n  -h, --help  Show help",
+  );
   assert.deepEqual(schema.commands, ["show"]);
+});
+
+test("Click choices, Cobra spacing and options documented only in usage", () => {
+  const schema = parseHelp(
+    "Usage: render [--theme={dark,light}] [--config FILE] <INPUT>\nOptions:\n  -m,  --mode [fast|slow]  Rendering mode\n  --verbose, -v  Verbose",
+  );
+  assert.deepEqual(schema.fields.find((f) => f.name === "--mode").choices, [
+    "fast",
+    "slow",
+  ]);
+  assert.equal(schema.fields.find((f) => f.name === "--verbose").kind, "flag");
+  assert.equal(schema.fields.find((f) => f.name === "--config").file, true);
+  assert.deepEqual(
+    buildArgs(schema.fields, {
+      "--theme": "dark",
+      "--config": "some path",
+      "pos:INPUT": "cover",
+    }),
+    ["--theme=dark", "--config", "some path", "cover"],
+  );
+});
+
+test("form overrides and exact arguments survive portable serialization", async () => {
+  const { effectiveFields, readForm } = await import("../src/fieldEdits.ts");
+  const inferred = parseHelp("  --quiet  Mute\n  --setup  Setup").fields;
+  const config = {
+    ...inferred[1],
+    name: "--config",
+    kind: "value",
+    file: true,
+  };
+  const added = { ...config, key: "manual:extra", name: "--more" };
+  const form = {
+    edits: [
+      { key: "--quiet", hidden: true },
+      { key: "--setup", hidden: false, field: config },
+      { key: added.key, hidden: false, field: added },
+    ],
+    values: { "--quiet": "1", "--setup": "my config", "manual:extra": "a b" },
+  };
+  const p = readProfile(
+    JSON.parse(
+      JSON.stringify({
+        version: 1,
+        name: "fixture",
+        program: "fixture",
+        commands: [],
+        args: ["--config", "my config", "--more", "a b"],
+        form,
+      }),
+    ),
+  );
+  assert.deepEqual(
+    buildArgs(effectiveFields(inferred, p.form.edits), p.form.values),
+    p.args,
+  );
+  assert.throws(() =>
+    readForm({ ...form, edits: [...form.edits, form.edits[0]] }),
+  );
+  assert.throws(() => readForm({ ...form, values: { constructor: "bad" } }));
 });

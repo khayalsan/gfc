@@ -23,9 +23,10 @@ commands = parser.add_subparsers(dest="command")
 show = commands.add_parser("show", help="Show a file")
 show.add_argument("--format", choices=["short", "long"], help="Output format")
 show.add_argument("--config", help="Config file path")
+show.add_argument("--caption", help=argparse.SUPPRESS)
 options = parser.parse_args()
 if options.command == "show":
-    print(options.format, options.config)
+    print(options.format, options.config, options.caption or "")
 `,
   { mode: 0o755 },
 );
@@ -176,6 +177,58 @@ try {
   assert((await visibleText()).includes("short " + documentPath));
   console.log(
     "PASS: real argparse subcommand inspection, enum control and config-file argument",
+  );
+  await button("Edit fields");
+  await cssClick("[aria-label='Hide --format']");
+  await cssClick("[aria-label='Edit --config']");
+  await type(".field-editor input[required]", "--caption");
+  await cssClick(".field-editor select:nth-of-type(1) option[value='text']");
+  await button("Apply field");
+  await button("Add field");
+  await type(".field-editor input[required]", "--config");
+  await cssClick(".field-editor select option[value='file']");
+  await button("Apply field");
+  await button("Done editing");
+  assert(await script("return !document.getElementById('f---format')"));
+  await type("[id='f---config']", "demo caption");
+  const manual = ".field-value input[id^='f-manual:']";
+  await type(manual, documentPath);
+  assert(
+    await script(
+      "return [...document.querySelectorAll('button')].some(b=>b.title==='Choose file for --config')",
+    ),
+  );
+  await button("Run command");
+  await waitFor("Exit 0");
+  await waitFor("None " + documentPath + " demo caption");
+  await button("Save profile");
+  await type(".save-form input", "Adjusted form");
+  await button("Save");
+  await waitFor("Saved “Adjusted form”");
+  await request("DELETE", session);
+  session = undefined;
+  await startApp();
+  await cssClick(".nav:nth-of-type(2)");
+  await click(
+    "xpath",
+    "//div[contains(@class,'profile-row')][.//h3[.='Adjusted form']]//button[normalize-space(.)='Open']",
+  );
+  await button("Inspect help");
+  await waitFor("Each row is one argument");
+  await button("Controls");
+  assert.equal(
+    await script("return document.querySelector(arguments[0]).value", manual),
+    documentPath,
+  );
+  await button("Edit fields");
+  await cssClick("[aria-label='Show --format']");
+  await button("Done editing");
+  assert.equal(
+    await script("return document.getElementById('f---format').value"),
+    "short",
+  );
+  console.log(
+    "PASS: add a config picker, correct an option, hide and restore an inferred field, persist form across restart",
   );
 } catch (error) {
   if (session) console.error(await visibleText().catch(() => ""));

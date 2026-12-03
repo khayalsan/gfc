@@ -4,12 +4,19 @@ import type { Field, Values } from "./help";
 
 type FieldsProps = {
   fields: Field[];
+  editedKeys: Set<string>;
   values: Values;
   change: (key: string, value: string) => void;
   pick: (key: string) => void;
 };
 
-export function Fields({ fields, values, change, pick }: FieldsProps) {
+export function Fields({
+  fields,
+  editedKeys,
+  values,
+  change,
+  pick,
+}: FieldsProps) {
   const [query, setQuery] = useState("");
   const matching = fields.filter((f) =>
     (f.name + " " + f.description).toLowerCase().includes(query.toLowerCase()),
@@ -32,6 +39,7 @@ export function Fields({ fields, values, change, pick }: FieldsProps) {
           <div className="field" key={field.key}>
             <div className="field-info">
               <label htmlFor={"f-" + field.key}>{field.name}</label>
+              {editedKeys.has(field.key) && <small>Custom field</small>}
               {field.description && <small>{field.description}</small>}
             </div>
             {field.kind === "flag" ? (
@@ -61,9 +69,7 @@ export function Fields({ fields, values, change, pick }: FieldsProps) {
                   placeholder={field.hint || "Value"}
                   onChange={(e) => change(field.key, e.target.value)}
                 />
-                {/file|path|config|input|source/i.test(
-                  field.name + " " + field.hint,
-                ) && (
+                {field.file && (
                   <button
                     className="icon"
                     title={"Choose file for " + field.name}

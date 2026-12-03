@@ -914,3 +914,12 @@ footer span:first-child svg {
     transition: none !important;
   }
 }
+
+.field-toolbar { display:flex; justify-content:flex-end; margin-top:10px; }
+.field-toolbar button,.field-manager > button { min-height:28px; }
+.field-editor { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; padding:14px 0 3px; }
+.field-editor label { display:grid; gap:5px; font-size:12px; color:var(--muted); }
+.field-editor input,.field-editor select { padding:7px 9px; border:1px solid var(--edge); background:white; border-radius:5px; width:100%; }
+.field-editor > div,.field-editor > p { grid-column:1/-1; }
+.field-manager { padding-top:8px; }
+.field-actions { display:flex; gap:8px; }

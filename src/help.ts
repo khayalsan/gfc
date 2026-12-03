@@ -6,6 +6,7 @@ export type Field = {
   hint: string;
   choices: string[];
   attached: boolean;
+  file?: boolean;
 };
 
 export type Schema = { fields: Field[]; commands: string[] };
@@ -14,10 +15,11 @@ export type Values = Record<string, string>;
 function choices(text: string): string[] {
   const match =
     text.match(/\{([^{}\s]+,[^{}]+)\}/) ??
+    text.match(/\[([\w.-]+(?:\|[\w.-]+)+)\]/) ??
     text.match(/\[possible values?:\s*([^\]]+)\]/i);
   return match
     ? match[1]
-        .split(",")
+        .split(/[,|]/)
         .map((s) => s.trim())
         .filter(Boolean)
     : [];
@@ -34,16 +36,24 @@ function option(signature: string, description: string): Field | undefined {
   const argument = tail.match(
     /^(\[?=|\s+)(<[^>]+>|\{[^}]+\}|\[[^\]]+\]|[^,\s\]]+)/,
   );
-  const hint = argument?.[2].replace(/^[<[]|[>\]]$/g, "") ?? "";
+  const value = argument?.[2].startsWith("-") ? undefined : argument;
+  const hint = value?.[2].replace(/^[<[]|[>\]]$/g, "") ?? "";
   return {
     key,
     name: key,
-    kind: argument ? "value" : "flag",
+    kind: value ? "value" : "flag",
     hint,
     description,
     choices: choices(signature + " " + description),
-    attached: Boolean(argument?.[1].includes("=")),
+    attached: Boolean(value?.[1].includes("=")),
+    file: Boolean(value && isPath(key, hint)),
   };
+}
+
+function isPath(name: string, hint: string): boolean {
+  return /(?:^|[-_ ])(?:config|file|path|filename|input|source)(?:$|[-_ ])/i.test(
+    name + " " + hint,
+  );
 }
 
 function position(name: string, description: string): Field {
@@ -55,6 +65,7 @@ function position(name: string, description: string): Field {
     hint: name,
     choices: choices(name + " " + description),
     attached: false,
+    file: isPath(name, ""),
   };
 }
 
@@ -62,6 +73,7 @@ export function parseHelp(raw: string): Schema {
   const lines = raw.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").split(/\r?\n/);
   const fields = new Map<string, Field>();
   const commands = new Set<string>();
+  const documented = new Set<string>();
   let section = "",
     usage = "",
     previous: Field | undefined;
@@ -81,9 +93,15 @@ export function parseHelp(raw: string): Schema {
       previous = undefined;
       continue;
     }
-    const [signature, ...rest] = trimmed.split(/\s{2,}|\t+/);
+    const [signature, ...rest] = trimmed
+      .replace(/,\s+(?=-{1,2}\w)/g, ", ")
+      .split(/\s{2,}|\t+/);
     const description = rest.join(" ");
     if (signature.startsWith("-") && fields.size < 512) {
+      for (const alias of signature.matchAll(
+        /(?:^|,\s*|\s+)(--?[\w?][\w.-]*)/g,
+      ))
+        documented.add(alias[1]);
       const parsed = option(signature, description);
       if (parsed && !fields.has(parsed.key)) {
         fields.set(parsed.key, parsed);
@@ -135,12 +153,27 @@ export function parseHelp(raw: string): Schema {
       previous = undefined;
     }
   }
+  // Some tools document options only in the synopsis. Favor detailed option rows.
+  const operands = usage.replace(
+    /\[(--?[\w.-]+)(?:([= ]+)(<[^>]+>|\{[^}]+\}|[A-Z][A-Z0-9_-]*))?\]/g,
+    (_all, name: string, separator?: string, hint?: string) => {
+      const parsed = option(name + (separator ?? "") + (hint ?? ""), "");
+      if (
+        parsed &&
+        fields.size < 512 &&
+        !fields.has(parsed.key) &&
+        !documented.has(name)
+      )
+        fields.set(parsed.key, parsed);
+      return "";
+    },
+  );
   if (
     !commands.size &&
     ![...fields.values()].some((f) => f.kind === "position")
   ) {
     // The synopsis can identify operands on tools without an Arguments section.
-    for (const token of usage.split(/\s+/).slice(1)) {
+    for (const token of operands.split(/\s+/).slice(1)) {
       const part = token.match(
         /^(?:<([\w-]+)>|\[([\w-]+)\]|([A-Z][A-Z0-9_-]*))(?:\.{3})?$/,
       );

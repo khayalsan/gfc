@@ -1,9 +1,11 @@
+import { readForm, type Form } from "./fieldEdits.ts";
 export type Profile = {
   version: 1;
   name: string;
   program: string;
   commands: string[];
   args: string[];
+  form?: Form;
 };
 export const storageKey = "gfc.profiles.v1";
 
@@ -43,6 +45,7 @@ export function readProfile(value: unknown): Profile {
     program: p.program,
     commands: p.commands,
     args: p.args,
+    ...(p.form === undefined ? {} : { form: readForm(p.form) }),
   };
 }
 
