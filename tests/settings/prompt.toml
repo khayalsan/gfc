@@ -1,0 +1,9 @@
+# Portable, independent prompt fixture
+"$schema" = "./prompt.schema.json"
+command_timeout = 450  # milliseconds
+add_newline = true
+
+[character]
+disabled = false # keep this comment
+style = 'green'
+palette = ["green", "blue"]

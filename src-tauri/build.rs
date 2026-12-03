@@ -11,6 +11,10 @@ fn main() {
         "delete_library_profile",
         "open_profiles_folder",
         "next_document",
+        "open_settings",
+        "choose_settings_schema",
+        "preview_settings",
+        "apply_settings",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("build GFC permissions");

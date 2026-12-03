@@ -1,4 +1,6 @@
 mod documents;
+mod settings;
+use settings::*;
 mod runner;
 use documents::*;
 
@@ -77,6 +79,7 @@ async fn choose_file(app: AppHandle) -> Result<Option<String>, String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(Incoming::default())
+        .manage(Settings::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             enqueue(
                 app,
@@ -103,7 +106,11 @@ pub fn run() {
             save_library_profile,
             delete_library_profile,
             open_profiles_folder,
-            next_document
+            next_document,
+            open_settings,
+            choose_settings_schema,
+            preview_settings,
+            apply_settings
         ])
         .build(tauri::generate_context!())
         .expect("error while running GFC")

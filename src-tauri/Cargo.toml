@@ -1,6 +1,6 @@
 [package]
 name = "gfc"
-version = "0.4.0"
+version = "0.5.0"
 description = "A local command workbench"
 authors = ["khayalsan"]
 edition = "2024"
@@ -26,7 +26,9 @@ tempfile = "3"
 process-wrap = { version = "11", default-features = false, features = ["tokio1", "process-group", "job-object", "creation-flags", "kill-on-drop"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-opener = "2"
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
+toml_edit = "0.25"
+regex = "1"
 sha2 = "0.10"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
@@ -39,3 +41,8 @@ strip = true
 
 [target."cfg(unix)".dependencies]
 libc = "0.2"
+uuid = { version = "1", features = ["v4"] }
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Security"] }
