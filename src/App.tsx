@@ -35,6 +35,8 @@ import { buildArgs, parseHelp } from "./help";
 import type { Values } from "./help";
 import { loadProfiles, readProfile, storageKey } from "./profiles";
 import type { Profile } from "./profiles";
+import { effectiveFields, type Edit } from "./fieldEdits";
+import { FieldEditor } from "./FieldEditor";
 import "./App.css";
 
 const starters = [
@@ -86,6 +88,8 @@ export default function App() {
   const [inspection, setInspection] = useState<Output | null>(null);
   const [result, setResult] = useState<Output | null>(null);
   const [values, setValues] = useState<Values>({});
+  const [edits, setEdits] = useState<Edit[]>([]);
+  const [editing, setEditing] = useState(false);
   const [exact, setExact] = useState<string[] | null>(null);
   const [usingExact, setUsingExact] = useState(false);
   const [tab, setTab] = useState<Mode>("controls");
@@ -103,7 +107,8 @@ export default function App() {
     () => (inspection ? parseHelp(raw) : emptySchema),
     [raw, inspection],
   );
-  const generated = buildArgs(schema.fields, values);
+  const fields = effectiveFields(schema.fields, edits);
+  const generated = buildArgs(fields, values);
   const args = usingExact ? (exact ?? []) : generated;
 
   function clearOutput() {
@@ -118,6 +123,8 @@ export default function App() {
     setExact(null);
     setUsingExact(false);
     setValues({});
+    setEdits([]);
+    setEditing(false);
     setSelected("");
     setSaveName(null);
     setSub("");
@@ -168,6 +175,8 @@ export default function App() {
         setExact(null);
         setUsingExact(false);
         setValues({});
+        setEdits([]);
+        setEditing(false);
         setSelected("");
       }
       setTab(!reset && usingExact ? "exact" : "controls");
@@ -187,10 +196,38 @@ export default function App() {
     if (next === "exact" && exact === null) setExact(generated);
     if (next !== "help") setUsingExact(next === "exact");
     if (next !== "help") setResult(null);
+    setEditing(false);
     setTab(next);
+  }
+  function changeField(key: string, next?: Edit) {
+    setEdits((current) => {
+      const updated = current.filter((edit) => edit.key !== key);
+      const existing = current.findIndex((edit) => edit.key === key);
+      if (next)
+        updated.splice(existing < 0 ? updated.length : existing, 0, next);
+      return updated;
+    });
+    const previous =
+      edits.find((e) => e.key === key)?.field ??
+      schema.fields.find((f) => f.key === key);
+    const field = next?.field ?? schema.fields.find((f) => f.key === key);
+    if (
+      !field ||
+      previous?.kind !== field.kind ||
+      (field.choices.length && !field.choices.includes(values[key]))
+    ) {
+      setValues((current) => {
+        const updated = { ...current };
+        delete updated[key];
+        return updated;
+      });
+    }
+    setExact(null);
+    setResult(null);
   }
   function updateValue(key: string, value: string) {
     setValues((v) => ({ ...v, [key]: value }));
+    setExact(null);
     setResult(null);
   }
   function pick(key?: string) {
@@ -214,6 +251,8 @@ export default function App() {
     choose(p.program);
     setSelected(p.name);
     setCommands(p.commands);
+    setEdits(p.form?.edits ?? []);
+    setValues(p.form?.values ?? {});
     setExact(p.args);
     setUsingExact(true);
     setTab("exact");
@@ -227,6 +266,9 @@ export default function App() {
         program: program.trim(),
         commands,
         args,
+        ...(edits.length || Object.keys(values).length
+          ? { form: { edits, values } }
+          : {}),
       });
       const match = profiles.some((x) => x.name === p.name);
       if (match && selected !== p.name)
@@ -496,7 +538,7 @@ export default function App() {
                   </div>
                   {inspection && (
                     <span className="control-count">
-                      {schema.fields.length} controls
+                      {fields.length} controls
                     </span>
                   )}
                 </div>
@@ -571,12 +613,32 @@ export default function App() {
                       ))}
                     </div>
                     {tab === "controls" ? (
-                      <Fields
-                        fields={schema.fields}
-                        values={values}
-                        change={updateValue}
-                        pick={pick}
-                      />
+                      <>
+                        <div className="field-toolbar">
+                          <button
+                            className="secondary"
+                            aria-pressed={editing}
+                            onClick={() => setEditing(!editing)}
+                          >
+                            {editing ? "Done editing" : "Edit fields"}
+                          </button>
+                        </div>
+                        {editing ? (
+                          <FieldEditor
+                            inferred={schema.fields}
+                            edits={edits}
+                            change={changeField}
+                          />
+                        ) : (
+                          <Fields
+                            editedKeys={new Set(edits.map((e) => e.key))}
+                            fields={fields}
+                            values={values}
+                            change={updateValue}
+                            pick={pick}
+                          />
+                        )}
+                      </>
                     ) : tab === "exact" ? (
                       <Arguments
                         args={args}

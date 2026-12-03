@@ -1055,7 +1055,7 @@ dependencies = [
 
 [[package]]
 name = "gfc"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "process-wrap",
  "serde",
