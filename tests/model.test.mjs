@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseHelp, buildArgs } from "../src/help.ts";
+import { parseHelp, buildArgs, configField } from "../src/help.ts";
 import { readProfile } from "../src/profiles.ts";
 
 test("GNU help preserves joined values, literal operands and flags", () => {
@@ -143,4 +143,14 @@ test("form overrides and exact arguments survive portable serialization", async 
     readForm({ ...form, edits: [...form.edits, form.edits[0]] }),
   );
   assert.throws(() => readForm({ ...form, values: { constructor: "bad" } }));
+});
+
+test("a generic data path and an explicitly ordinary file stay outside Settings", () => {
+  const { fields } = parseHelp(
+    "Options:\n  --config FILE  Preferences\n  --input FILE  Data file",
+  );
+  assert(configField(fields[0]));
+  assert(!configField(fields[1]));
+  assert(!configField({ ...fields[0], config: false }));
+  assert(configField({ ...fields[1], config: true }));
 });

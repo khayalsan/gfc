@@ -30,10 +30,10 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { SettingsWorkspace } from "./SettingsWorkspace";
+import { SettingsWorkspace, type Config } from "./SettingsWorkspace";
 import { Fields, Arguments } from "./Controls";
 import { Console, type Output } from "./Console";
-import { buildArgs, parseHelp } from "./help";
+import { buildArgs, configField, parseHelp } from "./help";
 import type { Values } from "./help";
 import { decode, forStorage, type Document } from "./documents";
 import {
@@ -92,11 +92,18 @@ export default function App() {
     plain: Document;
     menus: Document;
   } | null>(null);
-  const [view, setView] = useState<"studio" | "profiles" | "settings">("studio");
+  const [view, setView] = useState<"studio" | "profiles" | "settings">(
+    "studio",
+  );
   const [program, setProgram] = useState("");
   const [commands, setCommands] = useState<string[]>([]);
   const [inspection, setInspection] = useState<Output | null>(null);
   const [result, setResult] = useState<Output | null>(null);
+  const [grants, setGrants] = useState(
+    new Map<string, { path: string; token: string | null }>(),
+  );
+  const [handoff, setHandoff] = useState<Config | null>(null);
+  const [settingsBlocked, setSettingsBlocked] = useState(false);
   const [values, setValues] = useState<Values>({});
   const [edits, setEdits] = useState<Edit[]>([]);
   const [editing, setEditing] = useState(false);
@@ -132,6 +139,7 @@ export default function App() {
     setError("");
   }
   function choose(name: string) {
+    setGrants(new Map());
     setProgram(name);
     setCommands([]);
     setInspection(null);
@@ -155,6 +163,7 @@ export default function App() {
       choose(name);
       return;
     }
+    setGrants(new Map());
     setProgram(name);
     setInspection(null);
     clearOutput();
@@ -190,6 +199,7 @@ export default function App() {
       setCommands(path);
       setSub("");
       if (reset) {
+        setGrants(new Map());
         setExact(null);
         setUsingExact(false);
         setValues({});
@@ -221,6 +231,7 @@ export default function App() {
     setTab(next);
   }
   function changeField(key: string, next?: Edit) {
+    revoke(key);
     setEdits((current) => {
       const updated = current.filter((edit) => edit.key !== key);
       const existing = current.findIndex((edit) => edit.key === key);
@@ -246,17 +257,64 @@ export default function App() {
     setExact(null);
     setResult(null);
   }
+  function revoke(key: string) {
+    setGrants((current) => {
+      const next = new Map(current);
+      next.delete(key);
+      return next;
+    });
+  }
   function updateValue(key: string, value: string) {
+    revoke(key);
     setValues((v) => ({ ...v, [key]: value }));
     setExact(null);
     setResult(null);
   }
   function pick(key?: string) {
     void action("file", async () => {
+      const f = fields.find((f) => f.key === key);
+      if (key && f && configField(f)) {
+        const picked = await chooseConfig(false);
+        if (picked) {
+          updateValue(key, picked.path);
+          setGrants((current) => new Map(current).set(key, picked));
+        }
+        return;
+      }
       const path = await invoke<string | null>("choose_file");
       if (path) {
         if (key) updateValue(key, path);
         else editProgram(path);
+      }
+    });
+  }
+  function chooseConfig(editableOnly: boolean) {
+    return invoke<{ path: string; token: string | null } | null>(
+      "pick_command_config",
+      { editableOnly },
+    );
+  }
+  function editConfig(key: string) {
+    void action("config", async () => {
+      if (settingsBlocked)
+        throw Error("Finish or discard pending Settings edits first.");
+      const f = fields.find((f) => f.key === key);
+      if (!f || !configField(f)) return;
+      let picked = grants.get(key);
+      if (!picked?.token || picked.path !== values[key])
+        picked = (await chooseConfig(true)) ?? undefined;
+      if (!picked?.token) return;
+      try {
+        const next = await invoke<Config>("open_command_config", {
+          token: picked.token,
+        });
+        if (values[key] !== picked.path) updateValue(key, picked.path);
+        setGrants((current) => new Map(current).set(key, picked!));
+        setHandoff(next);
+        setView("settings");
+      } catch (e) {
+        revoke(key);
+        throw e;
       }
     });
   }
@@ -365,7 +423,11 @@ export default function App() {
       ? sharing.menus
       : sharing.plain
     : null;
-  const currentTitle = { studio: "Command studio", settings: "Settings", profiles: "Saved profiles" }[view];
+  const currentTitle = {
+    studio: "Command studio",
+    settings: "Settings",
+    profiles: "Saved profiles",
+  }[view];
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -449,7 +511,12 @@ export default function App() {
           <span className="version">v{__APP_VERSION__}</span>
         </header>
         <main hidden={view !== "settings"}>
-          <SettingsWorkspace />
+          <SettingsWorkspace
+            key={handoff?.revision ?? 0}
+            initial={handoff}
+            onBlocked={setSettingsBlocked}
+            back={() => setView("studio")}
+          />
         </main>
         <main hidden={view === "settings"}>
           <div className="page-head">
@@ -777,6 +844,8 @@ export default function App() {
                             values={values}
                             change={updateValue}
                             pick={pick}
+                            editConfig={editConfig}
+                            settingsBlocked={settingsBlocked}
                           />
                         )}
                       </>

@@ -173,3 +173,5 @@
 }
 
 main[hidden] { display: none; }
+
+.config-location { overflow-wrap: anywhere; font-family: var(--mono); }

@@ -1,7 +1,7 @@
 import { secretField } from "./documents";
 import { FolderOpen, Plus, Search, X } from "lucide-react";
 import { useState } from "react";
-import type { Field, Values } from "./help";
+import { configField, type Field, type Values } from "./help";
 
 type FieldsProps = {
   fields: Field[];
@@ -9,6 +9,8 @@ type FieldsProps = {
   values: Values;
   change: (key: string, value: string) => void;
   pick: (key: string) => void;
+  editConfig: (key: string) => void;
+  settingsBlocked: boolean;
 };
 
 export function Fields({
@@ -17,6 +19,8 @@ export function Fields({
   values,
   change,
   pick,
+  editConfig,
+  settingsBlocked,
 }: FieldsProps) {
   const [query, setQuery] = useState("");
   const matching = fields.filter((f) =>
@@ -81,6 +85,23 @@ export function Fields({
                     <FolderOpen size={16} />
                   </button>
                 )}
+                {configField(field) &&
+                  !secretField(field) &&
+                  (!values[field.key] ||
+                    /\.(json|toml)$/i.test(values[field.key])) && (
+                    <button
+                      className="secondary"
+                      disabled={settingsBlocked}
+                      title={
+                        settingsBlocked
+                          ? "Finish or discard pending Settings edits first"
+                          : "Edit config for " + field.name
+                      }
+                      onClick={() => editConfig(field.key)}
+                    >
+                      Edit config
+                    </button>
+                  )}
               </div>
             )}
           </div>
