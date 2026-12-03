@@ -30,6 +30,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { ProfileReview } from "./ProfileReview";
+import { exportSummary, reviewItems, type Answers } from "./recipientReview";
 import { SettingsWorkspace, type Config } from "./SettingsWorkspace";
 import { Fields, Arguments } from "./Controls";
 import { Console, type Output } from "./Console";
@@ -85,6 +87,9 @@ function Diagram() {
 export default function App() {
   const { profiles, previous, warnings, refresh } = useProfileLibrary();
   const [loaded, setLoaded] = useState<Document | null>(null);
+  const [reviewSource, setReviewSource] = useState<Document | null>(null);
+  const [answers, setAnswers] = useState<Answers>(new Map());
+  const [accepted, setAccepted] = useState(false);
   const [opened, setOpened] = useState<Entry | null>(null);
   const [remember, setRemember] = useState(false);
   const [shareMenus, setShareMenus] = useState(false);
@@ -133,12 +138,29 @@ export default function App() {
   const generated = buildArgs(fields, values);
   const args = usingExact ? (exact ?? []) : generated;
 
+  const items = reviewSource
+    ? reviewItems(
+        reviewSource,
+        fields,
+        values,
+        answers,
+        usingExact ? args : undefined,
+      )
+    : [];
+  const reviewed = !reviewSource || (accepted && items.every((i) => i.done));
+  function answer(key: string, how: "entered" | "picked" | "skipped") {
+    setAccepted(false);
+    setAnswers((current) => new Map(current).set(key, how));
+  }
   function clearOutput() {
     setResult(null);
     setNotice("");
     setError("");
   }
   function choose(name: string) {
+    setReviewSource(null);
+    setAnswers(new Map());
+    setAccepted(false);
     setGrants(new Map());
     setProgram(name);
     setCommands([]);
@@ -159,6 +181,8 @@ export default function App() {
     setView("studio");
   }
   function editProgram(name: string) {
+    setAnswers(new Map());
+    setAccepted(false);
     if (!loaded) {
       choose(name);
       return;
@@ -187,6 +211,7 @@ export default function App() {
   }
   function inspect(path: string[], reset = false) {
     void action("inspect", async () => {
+      setAccepted(false);
       setResult(null);
       setInspection(null);
       const data = await invoke<Output>("inspect_help", {
@@ -199,6 +224,7 @@ export default function App() {
       setCommands(path);
       setSub("");
       if (reset) {
+        setAnswers(new Map());
         setGrants(new Map());
         setExact(null);
         setUsingExact(false);
@@ -225,12 +251,20 @@ export default function App() {
   }
   function switchTab(next: Mode) {
     if (next === "exact" && exact === null) setExact(generated);
+    if (next !== "help" && (next === "exact") !== usingExact)
+      setAccepted(false);
     if (next !== "help") setUsingExact(next === "exact");
     if (next !== "help") setResult(null);
     setEditing(false);
     setTab(next);
   }
   function changeField(key: string, next?: Edit) {
+    setAccepted(false);
+    setAnswers((current) => {
+      const next = new Map(current);
+      next.delete(key);
+      return next;
+    });
     revoke(key);
     setEdits((current) => {
       const updated = current.filter((edit) => edit.key !== key);
@@ -264,7 +298,12 @@ export default function App() {
       return next;
     });
   }
-  function updateValue(key: string, value: string) {
+  function updateValue(
+    key: string,
+    value: string,
+    how: "entered" | "picked" | "skipped" = "entered",
+  ) {
+    answer(key, how);
     revoke(key);
     setValues((v) => ({ ...v, [key]: value }));
     setExact(null);
@@ -276,14 +315,14 @@ export default function App() {
       if (key && f && configField(f)) {
         const picked = await chooseConfig(false);
         if (picked) {
-          updateValue(key, picked.path);
+          updateValue(key, picked.path, "picked");
           setGrants((current) => new Map(current).set(key, picked));
         }
         return;
       }
       const path = await invoke<string | null>("choose_file");
       if (path) {
-        if (key) updateValue(key, path);
+        if (key) updateValue(key, path, "picked");
         else editProgram(path);
       }
     });
@@ -308,7 +347,9 @@ export default function App() {
         const next = await invoke<Config>("open_command_config", {
           token: picked.token,
         });
-        if (values[key] !== picked.path) updateValue(key, picked.path);
+        if (values[key] !== picked.path)
+          updateValue(key, picked.path, "picked");
+        else answer(key, "picked");
         setGrants((current) => new Map(current).set(key, picked!));
         setHandoff(next);
         setView("settings");
@@ -320,6 +361,7 @@ export default function App() {
   }
   function openProfile(doc: Document, entry: Entry | null = null) {
     choose(doc.program);
+    setReviewSource(doc.review ? doc : null);
     setLoaded(doc);
     setOpened(entry);
     setCommands(doc.commands);
@@ -351,7 +393,24 @@ export default function App() {
   function save() {
     void action("save", async () => {
       const name = saveName?.trim() || "";
+      if (reviewSource && items.some((i) => !i.matches))
+        throw Error(
+          "Restore the original field mappings before saving this reviewed profile.",
+        );
+      if (
+        reviewSource &&
+        !reviewed &&
+        items.some(
+          (item) =>
+            !item.optional && fields.find((f) => f.key === item.key)?.optional,
+        )
+      ) {
+        throw Error(
+          "Complete the original input review before saving a changed optional field.",
+        );
+      }
       const source: Document = {
+        review: reviewSource && !reviewed ? reviewSource.review : undefined,
         format: "gfc-profile",
         version: 2,
         scope: "local",
@@ -584,6 +643,19 @@ export default function App() {
                 paths, text defaults and exact argument rows are omitted. Review
                 the names before sharing.
               </p>
+              {portableDocument.review && (
+                <div className="export-omissions">
+                  <h3>Omitted from this copy</h3>
+                  {exportSummary(portableDocument).map((i) => (
+                    <p key={i.key}>
+                      <code>{i.name}</code> · {i.type}
+                    </p>
+                  ))}
+                  {portableDocument.review.exactDropped && (
+                    <p>Exact argument rows omitted</p>
+                  )}
+                </div>
+              )}
               <label className="remember">
                 <input
                   type="checkbox"
@@ -853,6 +925,7 @@ export default function App() {
                       <Arguments
                         args={args}
                         update={(next) => {
+                          setAccepted(false);
                           setExact(next);
                           setResult(null);
                         }}
@@ -869,14 +942,32 @@ export default function App() {
                   </fieldset>
                 )}
               </section>
+              {reviewSource && (
+                <ProfileReview
+                  doc={reviewSource}
+                  items={items}
+                  accepted={accepted && reviewed}
+                  inspected={!!inspection && !busy}
+                  exact={usingExact}
+                  skip={(key) => updateValue(key, "", "skipped")}
+                  accept={() => {
+                    if (inspection && items.every((i) => i.done))
+                      setAccepted(true);
+                  }}
+                />
+              )}
               <Console
                 program={inspection?.program || program}
                 args={[...commands, ...args]}
                 result={result}
-                enabled={!!inspection && !busy}
+                enabled={!!inspection && !busy && reviewed}
                 busy={busy === "run"}
                 run={() =>
                   void action("run", async () => {
+                    if (!inspection || !reviewed)
+                      throw Error(
+                        "Complete the profile review before running.",
+                      );
                     setResult(null);
                     setResult(
                       await invoke<Output>("run_command", {
