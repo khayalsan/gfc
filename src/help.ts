@@ -8,6 +8,7 @@ export type Field = {
   attached: boolean;
   file?: boolean;
   config?: boolean;
+  optional?: boolean;
   secret?: boolean;
 };
 
@@ -86,6 +87,7 @@ export function parseHelp(raw: string): Schema {
   const fields = new Map<string, Field>();
   const commands = new Set<string>();
   const documented = new Set<string>();
+  const spellings = new Map<string, string>();
   let section = "",
     usage = "",
     previous: Field | undefined;
@@ -117,6 +119,8 @@ export function parseHelp(raw: string): Schema {
       const parsed = option(signature, description);
       if (parsed && !fields.has(parsed.key)) {
         fields.set(parsed.key, parsed);
+        for (const a of signature.matchAll(/(?:^|,\s*|\s+)(--?[\w?][\w.-]*)/g))
+          spellings.set(a[1], parsed.key);
         previous = parsed;
       }
       continue;
@@ -195,6 +199,15 @@ export function parseHelp(raw: string): Schema {
         fields.set(field.key, field);
       }
     }
+  }
+  // A bracket around an option or operand in the synopsis supplies positive evidence.
+  for (const match of usage.matchAll(/\[([^\[\]]+)\]/g)) {
+    const token = match[1].split(/[=\s]/)[0];
+    const key = token.startsWith("-")
+      ? (spellings.get(token) ?? token)
+      : "pos:" + token.replace(/\.{3}$/, "");
+    const field = fields.get(key);
+    if (field) field.optional = true;
   }
   return { fields: [...fields.values()], commands: [...commands] };
 }

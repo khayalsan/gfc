@@ -117,7 +117,7 @@ test("old JSON opens with its exact rows and needs explicit local review to pers
 test("unknown versions, oversized data, malformed schemas and duplicate keys fail before opening", () => {
   const base = forStorage(local, "local");
   for (const invalid of [
-    { ...base, version: 3 },
+    { ...base, version: 4 },
     { ...base, version: 1 },
     { ...base, mode: "run" },
     { ...base, fields: [base.fields[0], base.fields[0]] },
@@ -126,4 +126,87 @@ test("unknown versions, oversized data, malformed schemas and duplicate keys fai
     assert.throws(() => decode(JSON.stringify(invalid)));
   }
   assert.throws(() => decode(" ".repeat(limit + 1)), /256 KiB/);
+});
+
+test("omission metadata survives private saves and contains only populated field IDs", () => {
+  const extra = {
+    ...fields.find((f) => f.name === "--caption"),
+    key: "--unused",
+    name: "--unused",
+  };
+  const source = { ...local, fields: [...fields, extra] };
+  const privateDoc = forStorage(source, "local");
+  const portable = forStorage(privateDoc, "portable");
+  assert.equal(portable.version, 3);
+  assert.deepEqual([...portable.review.fieldIds].sort(), [
+    "--api-token",
+    "--caption",
+    "--config",
+    "--format",
+  ]);
+  assert.equal(portable.review.exactDropped, false);
+  assert.deepEqual(Object.keys(portable.review).sort(), [
+    "exactDropped",
+    "fieldIds",
+  ]);
+  for (const old of [
+    "hidden-input",
+    "opaque-input",
+    "Private location",
+    "Local tools",
+  ])
+    assert(!JSON.stringify(portable).includes(old));
+  assert.deepEqual(decode(JSON.stringify(portable)), portable);
+  const noSecrets = {
+    ...local,
+    fields: [],
+    form: { edits: [], values: {} },
+    mode: "exact",
+    args: ["opaque exact row"],
+  };
+  const plain = forStorage(forStorage(noSecrets, "local", true), "portable");
+  assert.deepEqual(plain.review, { fieldIds: [], exactDropped: true });
+  assert(!JSON.stringify(plain).includes("opaque exact row"));
+  const legacy = { ...portable, version: 2 };
+  delete legacy.review;
+  assert.equal(decode(JSON.stringify(legacy)).review, undefined);
+  for (const r of [
+    { fieldIds: ["../path"], exactDropped: false },
+    { fieldIds: ["--config", "--config"], exactDropped: false },
+    { fieldIds: ["--config"], exactDropped: false, oldValue: "value" },
+  ])
+    assert.throws(() => decode(JSON.stringify({ ...portable, review: r })));
+});
+test("edited secret definitions suppress choices from the underlying field", () => {
+  const f = {
+    ...fields.find((f) => f.name === "--format"),
+    choices: ["privateMenu"],
+  };
+  const doc = forStorage(
+    {
+      ...local,
+      fields: [f],
+      form: {
+        edits: [{ key: f.key, field: { ...f, secret: true }, hidden: false }],
+        values: { [f.key]: "privateMenu" },
+      },
+    },
+    "portable",
+    true,
+  );
+  assert(!JSON.stringify(doc).includes("privateMenu"));
+  assert.deepEqual(doc.review.fieldIds, [f.key]);
+});
+
+test("an intentionally empty Exact invocation remains empty when sharing", () => {
+  const source = {
+    ...local,
+    mode: "exact",
+    args: [],
+    form: { edits: [], values: { "--verbose": "1" } },
+  };
+  const doc = forStorage(forStorage(source, "local"), "portable");
+  assert.equal(doc.mode, "exact");
+  assert.deepEqual(doc.args, []);
+  assert.equal(doc.review, undefined);
 });

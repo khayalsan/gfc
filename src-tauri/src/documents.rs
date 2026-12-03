@@ -104,7 +104,7 @@ fn validate(data: &str) -> Result<()> {
         return Err("Profile exceeds 256 KiB.".into());
     }
     let doc: serde_json::Value = serde_json::from_str(data).map_err(|e| e.to_string())?;
-    if doc["format"] != "gfc-profile" || doc["version"] != 2 {
+    if doc["format"] != "gfc-profile" || !matches!(doc["version"].as_u64(), Some(2 | 3)) {
         return Err("Unsupported GFC document.".into());
     }
     Ok(())

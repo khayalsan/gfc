@@ -20,7 +20,7 @@ function string(value: unknown, limit: number): value is string {
     typeof value === "string" && value.length <= limit && !value.includes("\0")
   );
 }
-function validKey(key: unknown): key is string {
+export function validKey(key: unknown): key is string {
   return (
     string(key, 256) &&
     /^(?:--?[\w?][\w.-]*|pos:[\w{][\w{},.-]*|manual:[\w-]+)$/.test(key)
@@ -81,6 +81,7 @@ export function readForm(input: unknown): Form {
       (f.kind !== "flag" && f.kind !== "value" && f.kind !== "position") ||
       typeof f.attached !== "boolean" ||
       typeof f.file !== "boolean" ||
+      (f.optional !== undefined && typeof f.optional !== "boolean") ||
       (f.config !== undefined && typeof f.config !== "boolean") ||
       (f.secret !== undefined && typeof f.secret !== "boolean") ||
       !Array.isArray(f.choices) ||
@@ -96,6 +97,7 @@ export function readForm(input: unknown): Form {
       description: f.description,
       attached: f.attached,
       file: f.file,
+      ...(f.optional !== undefined ? { optional: f.optional } : {}),
       ...(f.config !== undefined ? { config: f.config } : {}),
       ...(f.secret ? { secret: true } : {}),
       choices: f.choices,
