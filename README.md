@@ -51,6 +51,14 @@ Open a `.gfc` from your file manager on a desktop with the GFC association insta
 
 For another machine, use **Export** on a library row and review the JSON before choosing **Export .gfc**. The portable copy uses the executable’s basename and keeps field structure, edits and enabled flags. Executable directories, file and free-text values, exact argument rows and free-form help text are omitted. An optional checkbox includes reviewed identifier-like menu choices and their saved defaults. Check profile names, option names and menu labels for private information. The recipient selects the matching installed CLI and any local files.
 
+### Review a shared command
+
+The export preview lists omitted active inputs by name and type, including values removed when the sender saved a private library copy. Documents that need this review use format version 3. Their review record contains field IDs and an Exact-rows indicator. Older clients reject that document version. Version 1 JSON and version 2 documents continue to open, with no assumptions about why an old field is blank.
+
+On the receiving machine, open the document and select the installed CLI. **Inspect help** is an explicit action that runs the CLI with `--help`. Fill the missing controls and use the chooser for omitted file or config paths. **Skip** is available only for a matching optional field. Optionality comes from a bracketed synopsis item or the field editor’s explicit marking. Unknown requirements need a replacement.
+
+Review the argument preview, then choose **Use reviewed controls**. If Exact rows were dropped, you can instead rebuild them in **Exact arguments** and choose **Use reviewed Exact arguments**. The rebuilt rows must include the replacements in their generated spelling. Changing the arguments requires fresh review. **Run command** is a separate action. An unavailable or changed field binding blocks Run until the mapping is restored or you build a new command. Binding a stored form to an executable without inspecting help and editing parent-command options independently of a subcommand are planned follow-ons.
+
 ### Upgrade an older library
 
 GFC opens version 1 `.json` exports through **Open document** and displays their exact arguments. On first launch after upgrading, GFC also migrates profiles from its previous local store. It verifies each new document by reading it back before marking that entry migrated. The original store stays on the device. Choose **Review previous defaults** on a migrated row to recover its original arguments in memory, inspect its CLI if needed, and explicitly save the defaults you want to keep. The library lists problems with individual files or legacy entries. Each document can be up to 256 KiB.

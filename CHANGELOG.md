@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- Show which populated inputs a shared profile omits and whether it drops Exact argument rows.
+- Review replacements before running. File inputs use a local picker, optional fields can be explicitly skipped, and changed field mappings block Run.
+- Read older profile documents with their original behavior. Copies that need recipient review use document version 3.
+
 ## 0.6.0
 
 - Open an explicitly selected command config in Settings and return to the populated form.

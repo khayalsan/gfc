@@ -1,4 +1,5 @@
 // Drives the built Tauri window through WebKitGTK's W3C WebDriver endpoint.
+import { checkSharedReview } from "./shared-review-desktop.mjs";
 import { checkCommandConfig } from "./command-config-desktop.mjs";
 import { checkSettings } from "./settings-desktop.mjs";
 import assert from "node:assert/strict";
@@ -115,9 +116,25 @@ async function click(using, value) {
 const button = (text) => click("xpath", byText(text));
 const cssClick = (selector) => click("css selector", selector);
 async function type(selector, text) {
-  const path = await element("css selector", selector);
-  await request("POST", path + "/clear", {});
-  await request("POST", path + "/value", { text });
+  await script("document.querySelector(arguments[0]).focus()", selector);
+  // Send a real Select All and replacement keystrokes to the focused control.
+  const down = (value) => ({ type: "keyDown", value });
+  const up = (value) => ({ type: "keyUp", value });
+  const control = "\uE009";
+  const keys = [down(control), down("a"), up("a"), up(control)];
+  for (const ch of text || "\uE003") keys.push(down(ch), up(ch));
+  await request("POST", session + "/actions", {
+    actions: [{ type: "key", id: "keyboard", actions: keys }],
+  });
+  assert.equal(
+    await script(
+      "return document.querySelector(arguments[0]).value === arguments[1]",
+      selector,
+      text,
+    ),
+    true,
+    "The keyboard replacement reached " + selector,
+  );
 }
 const visibleText = () => script("return document.body.innerText");
 const waitFor = (text) =>
@@ -422,6 +439,17 @@ try {
       if (windowId(pattern) === id) xdo("key", "Return");
       await until(() => windowId(pattern) !== id, "completed native dialog");
     }
+    await checkSharedReview({
+      until,
+      scratch,
+      library,
+      button,
+      cssClick,
+      type,
+      waitFor,
+      chooseNative,
+      script,
+    });
     await checkCommandConfig({
       scratch,
       button,
@@ -494,6 +522,13 @@ try {
       await script("return document.querySelector('.preview').textContent")
     ).includes(documentPath),
   );
+  const interrupted = JSON.parse(
+    await readFile(join(library, migrated), "utf8"),
+  );
+  interrupted.version = 2;
+  delete interrupted.review;
+  const priorBytes = JSON.stringify(interrupted, null, 2) + "\n";
+  await writeFile(join(library, migrated), priorBytes);
   await script(
     "localStorage.removeItem(arguments[0])",
     "gfc.migrated." + migrated,
@@ -508,6 +543,7 @@ try {
   await cssClick(".message details summary");
   await waitFor("Unsupported GFC document version");
   assert.equal((await readdir(library)).length, 5);
+  assert.equal(await readFile(join(library, migrated), "utf8"), priorBytes);
   assert.equal(
     await script(
       "return localStorage.getItem(arguments[0])",
@@ -527,7 +563,7 @@ try {
 } catch (error) {
   if (session) {
     const settingsOpen = await script(
-      "return !!document.querySelector('.settings-workspace')?.offsetParent",
+      "return !!document.querySelector('.settings-workspace')?.offsetParent || !!document.querySelector('.recipient-review')?.offsetParent",
     ).catch(() => true);
     if (!settingsOpen) console.error(await visibleText().catch(() => ""));
   }
@@ -535,5 +571,10 @@ try {
 } finally {
   if (session) await request("DELETE", session).catch(() => {});
   driver.kill();
-  await rm(scratch, { recursive: true, force: true });
+  await rm(scratch, {
+    recursive: true,
+    force: true,
+    maxRetries: 6,
+    retryDelay: 150,
+  });
 }
