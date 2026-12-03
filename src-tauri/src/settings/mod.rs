@@ -26,6 +26,8 @@ fn id() -> u64 {
 #[derive(Default)]
 pub struct Settings(Mutex<Option<Session>>);
 struct Session {
+    path: PathBuf,
+    grant: Option<String>,
     file: Selected,
     original: String,
     meta: Metadata,
@@ -43,6 +45,7 @@ struct Session {
 pub struct View<'a> {
     revision: u64,
     name: String,
+    path: String,
     format: &'a str,
     schema_name: &'a Option<String>,
     message: &'a str,
@@ -91,6 +94,9 @@ fn sibling(s: &str) -> Option<&OsStr> {
 }
 impl Session {
     fn open(path: &Path) -> Result<Self> {
+        Self::open_matching(path, None)
+    }
+    fn open_matching(path: &Path, expected: Option<&Metadata>) -> Result<Self> {
         let format = path
             .extension()
             .and_then(OsStr::to_str)
@@ -100,7 +106,7 @@ impl Session {
             return Err("Choose a .json or .toml config.".into());
         }
         let file = Selected::new(path)?;
-        let (original, meta) = file.read(&file.name)?;
+        let (original, meta) = file.read_matching(&file.name, expected)?;
         let syntax = Syntax::parse(&original, &format)?;
         let mut schema = None;
         let mut schema_name = None;
@@ -136,6 +142,8 @@ impl Session {
             }
         }
         Ok(Self {
+            path: path.to_owned(),
+            grant: None,
             file,
             original,
             meta,
@@ -153,6 +161,7 @@ impl Session {
         serde_json::to_value(View {
             revision: self.revision,
             name: self.file.name.to_string_lossy().into_owned(),
+            path: self.path.to_string_lossy().into_owned(),
             format: &self.format,
             schema_name: &self.schema_name,
             message: &self.message,
@@ -324,6 +333,75 @@ fn with_session<T>(
         .ok_or("Reopen the selected config.")?;
     f(s)
 }
+#[derive(Default)]
+pub struct ConfigGrants(Mutex<std::collections::VecDeque<(String, PathBuf, Metadata)>>);
+#[derive(Serialize)]
+pub struct ConfigPick {
+    path: String,
+    token: Option<String>,
+}
+#[tauri::command]
+pub async fn pick_command_config(
+    app: AppHandle,
+    grants: State<'_, ConfigGrants>,
+    editable_only: bool,
+) -> Result<Option<ConfigPick>> {
+    let selection = if editable_only {
+        pick(&app, "Choose command config", &["json", "toml"])?
+    } else {
+        app.dialog()
+            .file()
+            .set_title("Choose command config")
+            .blocking_pick_file()
+            .map(|f| f.into_path().map_err(|_| "Choose a local file."))
+            .transpose()?
+    };
+    let Some(path) = selection else {
+        return Ok(None);
+    };
+    let display = path.to_str().ok_or("Choose a UTF-8 path.")?.to_owned();
+    let supported = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("toml"));
+    let token = if supported {
+        let meta = Selected::new(&path)?.snapshot()?;
+        let token = uuid::Uuid::new_v4().to_string();
+        let mut grants = grants.0.lock().map_err(|_| "Config picker unavailable.")?;
+        if grants.len() >= 64 {
+            grants.pop_front();
+        }
+        grants.push_back((token.clone(), path, meta));
+        Some(token)
+    } else if editable_only {
+        return Err("Choose a JSON or TOML document.".into());
+    } else {
+        None
+    };
+    Ok(Some(ConfigPick {
+        path: display,
+        token,
+    }))
+}
+#[tauri::command]
+pub async fn open_command_config(
+    token: String,
+    grants: State<'_, ConfigGrants>,
+    state: State<'_, Settings>,
+) -> Result<Value> {
+    let (path, meta) = {
+        let grants = grants.0.lock().map_err(|_| "Config picker unavailable.")?;
+        grants
+            .iter()
+            .find(|g| g.0 == token)
+            .map(|g| (g.1.clone(), g.2.clone()))
+            .ok_or("Choose this config again to edit it.")?
+    };
+    let mut session = Session::open_matching(&path, Some(&meta))?;
+    session.grant = Some(token);
+    let view = session.view()?;
+    *state.0.lock().map_err(|_| "Settings unavailable.")? = Some(session);
+    Ok(view)
+}
 #[tauri::command]
 pub async fn open_settings(app: AppHandle, state: State<'_, Settings>) -> Result<Option<Value>> {
     let Some(p) = pick(&app, "Open config", &["json", "toml"])? else {
@@ -358,12 +436,20 @@ pub async fn preview_settings(
 }
 #[tauri::command]
 pub async fn apply_settings(
+    grants: State<'_, ConfigGrants>,
     state: State<'_, Settings>,
     revision: u64,
     token: u64,
 ) -> Result<Value> {
     with_session(&state, revision, |s| {
         s.apply(token)?;
+        if let Some(grant) = &s.grant
+            && let Ok(mut list) = grants.0.lock()
+            && let Some(entry) = list.iter_mut().find(|g| &g.0 == grant)
+        {
+            entry.2 = s.meta.clone();
+        }
+
         s.view()
     })
 }
@@ -456,6 +542,14 @@ mod tests {
                 .replace("disabled = false", "disabled = true")
                 .replace("'green'", "\"blue\"")
         );
+    }
+    #[test]
+    fn changed_selection_must_be_picked_again() {
+        let (_d, p) = fixture("picked config.json", r#"{"level":1}"#);
+        let grant = Selected::new(&p).unwrap().snapshot().unwrap();
+        assert!(Session::open_matching(&p, Some(&grant)).is_ok());
+        fs::write(&p, r#"{"level":123}"#).unwrap();
+        assert!(Session::open_matching(&p, Some(&grant)).is_err());
     }
     #[test]
     fn rejects_stale_unsafe_and_malformed_inputs() {

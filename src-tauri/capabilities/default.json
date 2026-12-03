@@ -22,6 +22,8 @@
     "allow-open-settings",
     "allow-choose-settings-schema",
     "allow-preview-settings",
-    "allow-apply-settings"
+    "allow-apply-settings",
+    "allow-pick-command-config",
+    "allow-open-command-config"
   ]
 }
