@@ -43,6 +43,18 @@
         "mimeType": "application/x-gfc-profile",
         "role": "Editor"
       }
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/mime/packages/dev.khayal.gfc.xml": "resources/gfc-profile.xml"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/share/mime/packages/dev.khayal.gfc.xml": "resources/gfc-profile.xml"
+        }
+      }
+    }
   }
 }

@@ -182,11 +182,20 @@ pub async fn open_profiles_folder(app: AppHandle) -> Result<()> {
         .open_path(folder(&app)?.to_string_lossy(), None::<String>)
         .map_err(|e| e.to_string())
 }
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Opened {
+    Ok(Contents),
+    Error(String),
+}
+
 #[tauri::command]
-pub async fn next_document(app: AppHandle) -> Result<Option<Contents>> {
+pub async fn next_document(app: AppHandle) -> Option<Opened> {
     let path = app.state::<Incoming>().0.lock().unwrap().pop_front();
-    path.map(|p| read(&p).map_err(|e| format!("{}: {e}", p.display())))
-        .transpose()
+    path.map(|p| match read(&p) {
+        Ok(file) => Opened::Ok(file),
+        Err(e) => Opened::Error(format!("{}: {e}", p.display())),
+    })
 }
 #[tauri::command]
 pub async fn import_profile(app: AppHandle) -> Result<Option<Contents>> {
@@ -222,6 +231,18 @@ pub async fn export_profile(app: AppHandle, data: String) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn failed_writes_leave_existing_files_intact() {
+        let dir = tempfile::tempdir().unwrap();
+        let destination = dir.path().join("profile.gfc");
+        fs::write(&destination, "original").unwrap();
+        assert!(atomic_write(&destination, "{}", true).is_err());
+        assert_eq!(fs::read_to_string(&destination).unwrap(), "original");
+        let absent = dir.path().join("missing/profile.gfc");
+        assert!(atomic_write(&absent, r#"{"format":"gfc-profile","version":2}"#, false).is_err());
+        assert!(!absent.exists());
+    }
+
     #[test]
     fn no_clobber_and_stale_writes() {
         let dir = tempfile::tempdir().unwrap();

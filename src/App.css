@@ -923,3 +923,31 @@ footer span:first-child svg {
 .field-editor > div,.field-editor > p { grid-column:1/-1; }
 .field-manager { padding-top:8px; }
 .field-actions { display:flex; gap:8px; }
+
+.save-form {
+  flex-wrap: wrap;
+}
+.save-form label.remember {
+  flex-basis: 100%;
+  font-size: 12px;
+}
+.save-form label.remember input {
+  flex: none;
+}
+.document-json {
+  max-height: 14rem;
+  overflow: auto;
+  font: 12px/1.5 var(--mono);
+}
+
+.portable-review {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+}
+.portable-review p, .portable-review label, .portable-review details {
+  color: var(--muted);
+  font-size: 13px;
+}
+.portable-review summary { cursor: pointer; }
+.remember { display: flex; align-items: center; gap: 8px; }

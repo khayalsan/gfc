@@ -21,7 +21,10 @@ function string(value: unknown, limit: number): value is string {
   );
 }
 function validKey(key: unknown): key is string {
-  return string(key, 256) && /^(?:--?[\w?]|pos:|manual:)/.test(key);
+  return (
+    string(key, 256) &&
+    /^(?:--?[\w?][\w.-]*|pos:[\w{][\w{},.-]*|manual:[\w-]+)$/.test(key)
+  );
 }
 export function fieldProblem(field: Field): string | undefined {
   if (
@@ -78,6 +81,7 @@ export function readForm(input: unknown): Form {
       (f.kind !== "flag" && f.kind !== "value" && f.kind !== "position") ||
       typeof f.attached !== "boolean" ||
       typeof f.file !== "boolean" ||
+      (f.secret !== undefined && typeof f.secret !== "boolean") ||
       !Array.isArray(f.choices) ||
       f.choices.length > 128 ||
       !f.choices.every((x) => string(x, 256))
@@ -91,6 +95,7 @@ export function readForm(input: unknown): Form {
       description: f.description,
       attached: f.attached,
       file: f.file,
+      ...(f.secret ? { secret: true } : {}),
       choices: f.choices,
     };
     if (fieldProblem(field)) throw invalid();

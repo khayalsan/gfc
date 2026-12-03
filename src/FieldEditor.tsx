@@ -26,11 +26,15 @@ export function FieldEditor({ inferred, edits, change }: Props) {
       ...draft,
       name: draft.name.trim(),
       choices:
-        draft.kind === "flag" || draft.file || !choiceText.trim()
+        draft.kind === "flag" ||
+        draft.secret ||
+        draft.file ||
+        !choiceText.trim()
           ? []
           : choiceText.split(",").map((x) => x.trim()),
       attached: draft.kind === "value" && draft.attached,
       file: draft.kind !== "flag" && draft.file,
+      secret: draft.kind !== "flag" && !!draft.secret,
     };
     const duplicate = [...keys].some(
       (key) =>
@@ -86,12 +90,17 @@ export function FieldEditor({ inferred, edits, change }: Props) {
             <label>
               Input type
               <select
-                value={draft.file ? "file" : "text"}
+                value={draft.secret ? "secret" : draft.file ? "file" : "text"}
                 onChange={(e) =>
-                  setDraft({ ...draft, file: e.target.value === "file" })
+                  setDraft({
+                    ...draft,
+                    file: e.target.value === "file",
+                    secret: e.target.value === "secret",
+                  })
                 }
               >
                 <option value="text">Text or choices</option>
+                <option value="secret">Secret (session only)</option>
                 <option value="file">File or config path</option>
               </select>
             </label>
@@ -109,7 +118,7 @@ export function FieldEditor({ inferred, edits, change }: Props) {
                 </select>
               </label>
             )}
-            {!draft.file && (
+            {!draft.file && !draft.secret && (
               <label>
                 Choices (comma-separated)
                 <input

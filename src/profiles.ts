@@ -48,12 +48,3 @@ export function readProfile(value: unknown): Profile {
     ...(p.form === undefined ? {} : { form: readForm(p.form) }),
   };
 }
-
-export function loadProfiles(): Profile[] {
-  const input = localStorage.getItem(storageKey);
-  if (!input) return [];
-  const data: unknown = JSON.parse(input);
-  if (!Array.isArray(data))
-    throw Error("Could not read the local profile library.");
-  return data.map(readProfile);
-}

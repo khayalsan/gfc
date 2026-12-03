@@ -1,3 +1,4 @@
+import { secretField } from "./documents";
 import { FolderOpen, Plus, Search, X } from "lucide-react";
 import { useState } from "react";
 import type { Field, Values } from "./help";
@@ -50,7 +51,7 @@ export function Fields({
                 checked={!!values[field.key]}
                 onChange={(e) => change(field.key, e.target.checked ? "1" : "")}
               />
-            ) : field.choices.length ? (
+            ) : field.choices.length && !secretField(field) ? (
               <select
                 id={"f-" + field.key}
                 value={values[field.key] || ""}
@@ -66,6 +67,8 @@ export function Fields({
                 <input
                   id={"f-" + field.key}
                   value={values[field.key] || ""}
+                  type={secretField(field) ? "password" : "text"}
+                  autoComplete="off"
                   placeholder={field.hint || "Value"}
                   onChange={(e) => change(field.key, e.target.value)}
                 />

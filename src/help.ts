@@ -7,6 +7,7 @@ export type Field = {
   choices: string[];
   attached: boolean;
   file?: boolean;
+  secret?: boolean;
 };
 
 export type Schema = { fields: Field[]; commands: string[] };

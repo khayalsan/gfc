@@ -33,8 +33,15 @@ import { Fields, Arguments } from "./Controls";
 import { Console, type Output } from "./Console";
 import { buildArgs, parseHelp } from "./help";
 import type { Values } from "./help";
-import { loadProfiles, readProfile, storageKey } from "./profiles";
-import type { Profile } from "./profiles";
+import { decode, forStorage, type Document } from "./documents";
+import {
+  entries,
+  filename,
+  writeDocument,
+  type Entry,
+  type Contents,
+} from "./library";
+import { useProfileLibrary, useDocumentOpens } from "./useProfileLibrary";
 import { effectiveFields, type Edit } from "./fieldEdits";
 import { FieldEditor } from "./FieldEditor";
 import "./App.css";
@@ -74,14 +81,15 @@ function Diagram() {
 }
 
 export default function App() {
-  const [library] = useState(() => {
-    try {
-      return { entries: loadProfiles(), error: "" };
-    } catch (e) {
-      return { entries: [], error: String(e) };
-    }
-  });
-  const [profiles, setProfiles] = useState(library.entries);
+  const { profiles, previous, warnings, refresh } = useProfileLibrary();
+  const [loaded, setLoaded] = useState<Document | null>(null);
+  const [opened, setOpened] = useState<Entry | null>(null);
+  const [remember, setRemember] = useState(false);
+  const [shareMenus, setShareMenus] = useState(false);
+  const [sharing, setSharing] = useState<{
+    plain: Document;
+    menus: Document;
+  } | null>(null);
   const [view, setView] = useState<"studio" | "profiles">("studio");
   const [program, setProgram] = useState("");
   const [commands, setCommands] = useState<string[]>([]);
@@ -94,18 +102,23 @@ export default function App() {
   const [usingExact, setUsingExact] = useState(false);
   const [tab, setTab] = useState<Mode>("controls");
   const [busy, setBusy] = useState("");
-  const [error, setError] = useState(library.error);
+  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [saveName, setSaveName] = useState<string | null>(null);
-  const [remove, setRemove] = useState<string | null>(null);
-  const [selected, setSelected] = useState("");
+  const [remove, setRemove] = useState<Entry | null>(null);
+
   const [sub, setSub] = useState("");
   const raw = inspection
     ? [inspection.stdout, inspection.stderr].filter(Boolean).join("\n")
     : "";
   const schema = useMemo(
-    () => (inspection ? parseHelp(raw) : emptySchema),
-    [raw, inspection],
+    () =>
+      inspection
+        ? parseHelp(raw)
+        : loaded
+          ? { fields: loaded.fields, commands: [] }
+          : emptySchema,
+    [raw, inspection, loaded],
   );
   const fields = effectiveFields(schema.fields, edits);
   const generated = buildArgs(fields, values);
@@ -125,7 +138,10 @@ export default function App() {
     setValues({});
     setEdits([]);
     setEditing(false);
-    setSelected("");
+    setLoaded(null);
+    setOpened(null);
+    setSharing(null);
+    setRemember(false);
     setSaveName(null);
     setSub("");
     setTab("controls");
@@ -133,7 +149,7 @@ export default function App() {
     setView("studio");
   }
   function editProgram(name: string) {
-    if (!selected) {
+    if (!loaded) {
       choose(name);
       return;
     }
@@ -177,7 +193,10 @@ export default function App() {
         setValues({});
         setEdits([]);
         setEditing(false);
-        setSelected("");
+        setLoaded(null);
+        setOpened(null);
+        setSharing(null);
+        setRemember(false);
       }
       setTab(!reset && usingExact ? "exact" : "controls");
       if (data.status !== 0)
@@ -239,76 +258,111 @@ export default function App() {
       }
     });
   }
-  function persist(next: Profile[]) {
-    if (library.error)
-      throw Error(
-        "Saving is unavailable because the local profile library could not be read.",
-      );
-    localStorage.setItem(storageKey, JSON.stringify(next));
-    setProfiles(next);
+  function openProfile(doc: Document, entry: Entry | null = null) {
+    choose(doc.program);
+    setLoaded(doc);
+    setOpened(entry);
+    setCommands(doc.commands);
+    setEdits(doc.form.edits);
+    setValues(doc.form.values);
+    setExact(doc.mode === "exact" ? doc.args : null);
+    setUsingExact(doc.mode === "exact");
+    setTab(doc.mode === "exact" ? "exact" : "controls");
+    setNotice(
+      entry
+        ? "Opened “" +
+            doc.name +
+            "” from the library. Inspect help to enable Run."
+        : "Opened “" +
+            doc.name +
+            "” as an external document. Review its form and executable before inspecting. Save to Library to keep a copy.",
+    );
   }
-  function openProfile(p: Profile) {
-    choose(p.program);
-    setSelected(p.name);
-    setCommands(p.commands);
-    setEdits(p.form?.edits ?? []);
-    setValues(p.form?.values ?? {});
-    setExact(p.args);
-    setUsingExact(true);
-    setTab("exact");
-    setNotice("Profile loaded. Inspect its executable to enable Run.");
+  useDocumentOpens(!!busy, openProfile, setError);
+  async function openEntry(entry: Entry) {
+    await action("open", async () => {
+      const current = await invoke<Contents>("read_library_profile", {
+        id: entry.id,
+      });
+      const doc = decode(current.data);
+      openProfile(doc, { id: entry.id, revision: current.revision, doc });
+    });
   }
   function save() {
-    try {
-      const p = readProfile({
-        version: 1,
-        name: saveName,
+    void action("save", async () => {
+      const name = saveName?.trim() || "";
+      const source: Document = {
+        format: "gfc-profile",
+        version: 2,
+        scope: "local",
+        mode: usingExact ? "exact" : "controls",
+        name,
         program: program.trim(),
         commands,
         args,
-        ...(edits.length || Object.keys(values).length
-          ? { form: { edits, values } }
-          : {}),
-      });
-      const match = profiles.some((x) => x.name === p.name);
-      if (match && selected !== p.name)
-        throw Error("That profile name is already in use.");
-      persist(
-        match
-          ? profiles.map((x) => (x.name === p.name ? p : x))
-          : [...profiles, p],
-      );
-      setSelected(p.name);
+        fields: schema.fields,
+        form: { edits, values },
+      };
+      const doc = forStorage(source, "local", remember);
+      const update = opened?.doc.name === name ? opened : null;
+      const current = await entries();
+      if (current.list.some((x) => x.doc.name === name && x.id !== update?.id))
+        throw Error(
+          "That profile name is already in use. Choose another name.",
+        );
+      const id = update?.id ?? filename(name);
+      const revision = await writeDocument(id, doc, update?.revision);
+      setOpened({ id, revision, doc });
+      setLoaded(doc);
       setSaveName(null);
-      setError("");
-      setNotice("Saved “" + p.name + "”.");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
+      setRemember(false);
+      await refresh();
+      setNotice(
+        "Saved “" +
+          name +
+          "”." +
+          (usingExact && doc.mode !== "exact"
+            ? " Exact rows were omitted from this copy."
+            : ""),
+      );
+    });
   }
-  function exportProfile(p: Profile) {
+  function share(entry: Entry) {
+    void action("share", async () => {
+      const file = await invoke<Contents>("read_library_profile", {
+        id: entry.id,
+      });
+      const local = decode(file.data);
+      setShareMenus(false);
+      setSharing({
+        plain: forStorage(local, "portable"),
+        menus: forStorage(local, "portable", true),
+      });
+    });
+  }
+  function exportProfile(doc: Document) {
     void action("export", async () => {
       if (
         await invoke<boolean>("export_profile", {
-          data: JSON.stringify(p, null, 2),
+          data: JSON.stringify(doc, null, 2) + "\n",
         })
-      )
-        setNotice("Profile exported.");
+      ) {
+        setSharing(null);
+        setNotice("Portable .gfc document exported.");
+      }
     });
   }
   function importProfile() {
-    void action("import", async () => {
-      const data = await invoke<string | null>("import_profile");
-      if (data === null) return;
-      const p = readProfile(JSON.parse(data));
-      if (profiles.some((x) => x.name === p.name))
-        throw Error(
-          "This profile name already exists. Rename the profile in its JSON file before importing.",
-        );
-      persist([...profiles, p]);
-      setNotice("Imported “" + p.name + "”.");
+    void action("open", async () => {
+      const file = await invoke<Contents | null>("import_profile");
+      if (file) openProfile(decode(file.data));
     });
   }
+  const portableDocument = sharing
+    ? shareMenus
+      ? sharing.menus
+      : sharing.plain
+    : null;
   const currentTitle = view === "studio" ? "Command studio" : "Saved profiles";
   return (
     <div className="shell">
@@ -341,6 +395,7 @@ export default function App() {
             disabled={!!busy}
             onClick={() => {
               setView("profiles");
+              void refresh();
               setSaveName(null);
               setError("");
               setNotice("");
@@ -395,28 +450,87 @@ export default function App() {
             {view === "studio" ? (
               <button
                 className="secondary"
-                disabled={!inspection || !!busy}
-                onClick={() =>
+                disabled={(!inspection && !loaded) || !!busy}
+                onClick={() => {
+                  setRemember(false);
                   setSaveName(
-                    selected ||
+                    loaded?.name ||
                       [program.split(/[\\/]/).pop(), ...commands].join(" "),
-                  )
-                }
+                  );
+                }}
               >
                 <Bookmark size={15} />
-                Save profile
+                {loaded && !opened ? "Save to Library" : "Save profile"}
               </button>
             ) : (
-              <button
-                className="secondary"
-                disabled={!!busy}
-                onClick={importProfile}
-              >
-                <Plus size={15} />
-                Import profile
-              </button>
+              <div className="field-actions">
+                <button
+                  className="secondary"
+                  disabled={!!busy}
+                  onClick={() =>
+                    void action("folder", () => invoke("open_profiles_folder"))
+                  }
+                >
+                  <FolderOpen size={15} />
+                  Open Profiles Folder
+                </button>
+                <button
+                  className="secondary"
+                  disabled={!!busy}
+                  onClick={importProfile}
+                >
+                  <Plus size={15} />
+                  Open document
+                </button>
+              </div>
             )}
           </div>
+          {view === "profiles" && warnings.length > 0 && (
+            <div className="message error" role="alert">
+              <details>
+                <summary>{warnings.length} profile library warning(s)</summary>
+                {warnings.map((w, i) => (
+                  <p key={i}>{w}</p>
+                ))}
+              </details>
+            </div>
+          )}
+          {portableDocument && view === "profiles" && (
+            <section className="card portable-review">
+              <h2>Review portable document</h2>
+              <p>
+                Includes the CLI name, field structure and enabled flags. Local
+                paths, text defaults and exact argument rows are omitted. Review
+                the names before sharing.
+              </p>
+              <label className="remember">
+                <input
+                  type="checkbox"
+                  checked={shareMenus}
+                  onChange={(e) => setShareMenus(e.target.checked)}
+                />
+                Include reviewed menu choices and their saved defaults
+              </label>
+              <details>
+                <summary>View exported JSON</summary>
+                <pre className="document-json">
+                  {JSON.stringify(portableDocument, null, 2)}
+                </pre>
+              </details>
+              <div className="field-actions">
+                <button
+                  className="primary"
+                  disabled={!!busy}
+                  onClick={() => exportProfile(portableDocument)}
+                >
+                  Export .gfc
+                </button>{" "}
+                <button className="secondary" onClick={() => setSharing(null)}>
+                  Cancel
+                </button>
+              </div>
+            </section>
+          )}
           {error && (
             <div role="alert" className="message error">
               {error}
@@ -461,7 +575,19 @@ export default function App() {
                       onChange={(e) => setSaveName(e.target.value)}
                     />
                   </label>
-                  <button className="primary" disabled={!saveName.trim()}>
+                  <label className="remember">
+                    <input
+                      type="checkbox"
+                      checked={remember}
+                      onChange={(e) => setRemember(e.target.checked)}
+                    />
+                    Remember reviewed non-secret values and exact arguments on
+                    this device
+                  </label>
+                  <button
+                    className="primary"
+                    disabled={!saveName.trim() || !!busy}
+                  >
                     <Save size={15} />
                     Save
                   </button>
@@ -542,7 +668,7 @@ export default function App() {
                     </span>
                   )}
                 </div>
-                {!inspection ? (
+                {!inspection && !loaded ? (
                   <div className="empty-config">
                     <Diagram />
                     <h3>
@@ -604,6 +730,7 @@ export default function App() {
                       ).map(([id, Icon, label]) => (
                         <button
                           key={id}
+                          disabled={id === "help" && !inspection}
                           aria-pressed={id === tab}
                           onClick={() => switchTab(id)}
                         >
@@ -650,8 +777,8 @@ export default function App() {
                     ) : (
                       <div className="raw">
                         <small>
-                          Help exit {inspection.status ?? "signal"}
-                          {inspection.truncated && " · truncated"}
+                          Help exit {inspection?.status ?? "signal"}
+                          {inspection?.truncated && " · truncated"}
                         </small>
                         <pre>{raw || "No help text returned."}</pre>
                       </div>
@@ -681,70 +808,87 @@ export default function App() {
           ) : (
             <section className="card profile-card">
               {profiles.length ? (
-                profiles.map((p) => (
-                  <div className="profile-row" key={p.name}>
-                    <span className="section-icon">
-                      <FileJson />
-                    </span>
-                    <div className="profile-info">
-                      <h3>{p.name}</h3>
-                      <code>{[p.program, ...p.commands].join(" ")}</code>
+                profiles.map((entry) => {
+                  const p = entry.doc;
+                  return (
+                    <div className="profile-row" key={entry.id}>
+                      <span className="section-icon">
+                        <FileJson />
+                      </span>
+                      <div className="profile-info">
+                        <h3>{p.name}</h3>
+                        <code>{[p.program, ...p.commands].join(" ")}</code>
+                      </div>
+                      {remove?.id === entry.id ? (
+                        <>
+                          <button
+                            className="secondary"
+                            onClick={() => {
+                              void action("delete", async () => {
+                                await invoke("delete_library_profile", {
+                                  id: remove.id,
+                                  expected: remove.revision,
+                                });
+                                setRemove(null);
+                                await refresh();
+                              });
+                            }}
+                          >
+                            Delete profile
+                          </button>
+                          <button
+                            className="icon"
+                            aria-label="Cancel deletion"
+                            onClick={() => setRemove(null)}
+                          >
+                            <X size={15} />
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            className="secondary"
+                            disabled={!!busy}
+                            onClick={() => openEntry(entry)}
+                          >
+                            Open
+                            <ArrowRight size={14} />
+                          </button>
+                          {previous.has(entry.id) && (
+                            <button
+                              className="text-button"
+                              disabled={!!busy}
+                              onClick={() => {
+                                openProfile(previous.get(entry.id)!, entry);
+                                setNotice(
+                                  "Previous defaults are in memory. Review them before choosing which values to save.",
+                                );
+                              }}
+                            >
+                              Review previous defaults
+                            </button>
+                          )}
+                          <button
+                            className="icon"
+                            disabled={!!busy}
+                            title={"Export " + p.name}
+                            onClick={() => share(entry)}
+                          >
+                            <ArrowDownToLine size={16} />
+                          </button>
+                          <button
+                            className="icon"
+                            disabled={!!busy}
+                            title={"Delete " + p.name}
+                            onClick={() => setRemove(entry)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </>
+                      )}
                     </div>
-                    {remove === p.name ? (
-                      <>
-                        <button
-                          className="secondary"
-                          onClick={() => {
-                            try {
-                              persist(
-                                profiles.filter((x) => x.name !== p.name),
-                              );
-                              setRemove(null);
-                            } catch (e) {
-                              setError(String(e));
-                            }
-                          }}
-                        >
-                          Delete profile
-                        </button>
-                        <button
-                          className="icon"
-                          aria-label="Cancel deletion"
-                          onClick={() => setRemove(null)}
-                        >
-                          <X size={15} />
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          className="secondary"
-                          disabled={!!busy}
-                          onClick={() => openProfile(p)}
-                        >
-                          Open
-                          <ArrowRight size={14} />
-                        </button>
-                        <button
-                          className="icon"
-                          disabled={!!busy}
-                          title={"Export " + p.name}
-                          onClick={() => exportProfile(p)}
-                        >
-                          <ArrowDownToLine size={16} />
-                        </button>
-                        <button
-                          className="icon"
-                          disabled={!!busy}
-                          title={"Delete " + p.name}
-                          onClick={() => setRemove(p.name)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                ))
+                  );
+                })
               ) : (
                 <div className="library-empty">
                   <span className="library-symbol">
